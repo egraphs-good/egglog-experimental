@@ -192,7 +192,7 @@ class OrderingTests(unittest.TestCase):
         with self.assertRaisesRegex(UnsupportedProgram, "sort_id must be explicit"):
             normalize(program)
 
-    def test_same_named_bindings_variables_and_calls_retain_record_identity(self):
+    def test_shared_and_copied_bindings_variables_and_calls_compare_equal(self):
         for expression in ('binding: "slot"', 'var: "x"', 'call { func: "read_value" }',
                            'call { func: "egglog.core.i64.add" args: 0 args: 0 }'):
             with self.subTest(expression=expression):
@@ -207,10 +207,56 @@ class OrderingTests(unittest.TestCase):
                 separate.nodes.add().CopyFrom(shared.nodes[1])
                 separate.commands[0].extract.roots[1] = 2
                 normalized = normalize(separate)
-                self.assertNotEqual(normalize(shared), normalized)
+                self.assertEqual(normalize(shared), normalized)
                 left, right = normalized.commands[0].extract.roots
-                self.assertNotEqual(left, right)
-                self.assertEqual(normalized.nodes[left], normalized.nodes[right])
+                self.assertEqual(left, right)
+
+    def test_distinct_resolved_sorts_preserve_distinct_nodes(self):
+        program = text_format.Parse('''
+            sorts { eq: "t" } sorts { primitive { name: "t" } }
+            nodes { sort_id: 0 var: "x" } nodes { sort_id: 1 var: "x" }
+            nodes { sort_id: 0 call { func: "identity" args: 0 } }
+            nodes { sort_id: 1 call { func: "identity" args: 1 } }
+            commands { prove { facts { eq { lhs: 3 rhs: 3 } } } }
+            commands { prove { facts { eq { lhs: 2 rhs: 2 } } } }
+        ''', Program())
+        result = normalize(program)
+        self.assertEqual([sort.WhichOneof("kind") for sort in result.sorts], ["primitive", "eq"])
+        self.assertEqual([node.sort_id for node in result.nodes], [0, 0, 1, 1])
+        self.assertEqual([c.prove.facts[0].eq.lhs for c in result.commands], [1, 3])
+
+    def test_seq_binders_and_proof_occurrences_survive_structural_sharing(self):
+        program = text_format.Parse('''
+            sorts { primitive { name: "i64" } }
+            nodes { sort_id: 0 var: "x" } nodes { sort_id: 0 var: "x" }
+            nodes { sort_id: 0 primitive_value { i64: 1 } }
+            nodes { sort_id: 0 primitive_value { i64: 2 } }
+            commands { seq {
+                commands { action { let { name: "x" value: 2 } } }
+                commands { action { term: 0 } }
+            } }
+            commands { seq {
+                commands { action { let { name: "x" value: 3 } } }
+                commands { action { term: 1 } }
+                commands { fail { prove { facts { eq { lhs: 2 rhs: 3 } }
+                                          facts { eq { lhs: 2 rhs: 3 } } } } }
+            } }
+            commands { seq {} }
+        ''', Program())
+        result = normalize(program)
+        first, second, empty = [c.seq.commands for c in result.commands]
+        self.assertEqual([len(first), len(second), len(empty)], [2, 3, 0])
+        self.assertTrue(result.commands[2].HasField("seq"))
+        self.assertEqual(first[1].action.term, second[1].action.term)
+        self.assertEqual(result.nodes[first[1].action.term].var, "x")
+        self.assertEqual([result.nodes[c.action.let.value].primitive_value.i64
+                          for c in (first[0], second[0])], [1, 2])
+        proof_facts = second[2].fail.prove.facts
+        self.assertEqual(len(proof_facts), 2)
+        self.assertEqual(proof_facts[0], proof_facts[1])
+        self.assertEqual((proof_facts[0].eq.lhs, proof_facts[0].eq.rhs),
+                         (first[0].action.let.value, second[0].action.let.value))
+        self.assertEqual(normalize(result), result)
 
     def test_ignores_only_parameter_display_names_on_declarations(self):
         program = fixture()
@@ -237,6 +283,25 @@ class OrderingTests(unittest.TestCase):
         reversed_args.nodes[-1].call.args.reverse()
         self.assertNotEqual(normalize(reversed_args), program)
 
+    def test_deep_dag_with_exponentially_many_unfolded_occurrences(self):
+        # Two records for the same expression at every level. A recursive
+        # tree key would expand 2**1500 leaves just to compare the two roots.
+        program = Program()
+        program.sorts.add(eq="Math")
+        program.nodes.add(sort_id=0, binding="seed")
+        program.nodes.add(sort_id=0, binding="seed")
+        for index in range(0, 3000, 2):
+            for args in ([index, index + 1], [index + 1, index]):
+                call = program.nodes.add(sort_id=0).call
+                call.func = "Add"
+                call.args.extend(args)
+        program.commands.add().extract.roots.extend([3000, 3001])
+        result = normalize(program)
+        self.assertEqual(len(result.nodes), 1501)
+        self.assertEqual(result.commands[0].extract.roots, [1500, 1500])
+        for index in range(1, len(result.nodes)):
+            self.assertEqual(result.nodes[index].call.args, [index - 1, index - 1])
+
     def test_duplicate_concrete_sorts_are_rejected_even_if_unused(self):
         for duplicate in ('eq: "Math" doc: "different"', 'primitive { name: "i64" }'):
             program = fixture()
@@ -251,6 +316,7 @@ class OrderingTests(unittest.TestCase):
         expected = normalize(original)
         changes = {
             "variable": lambda p: setattr(p.nodes[3], "var", "renamed"),
+            "present empty doc": lambda p: setattr(p.constructors[1], "doc", ""),
             "constructor metadata": lambda p: setattr(p.constructors[0], "doc", ""),
             "fact order": lambda p: p.commands[3].check.facts.reverse(),
             "duplicate fact": lambda p: p.commands[0].add_rules.rules[0].rule.query.pop(),
@@ -280,7 +346,7 @@ class OrderingTests(unittest.TestCase):
         self.assertEqual(len(request.nodes), 23)
         request.commands.extend(frames["freeze"].program.commands)
         expected = text_format.Parse((HERE / "constant-folding.expected.textproto").read_text(), Program())
-        self.assertEqual(len(expected.nodes), 22)
+        self.assertEqual(len(expected.nodes), 17)
         self.assertEqual(normalize(request), expected)
         self.assertEqual(normalize(expected), expected)
         run, extraction = frames["report"], frames["extraction"]

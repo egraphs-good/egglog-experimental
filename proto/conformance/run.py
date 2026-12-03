@@ -164,7 +164,10 @@ def main():
     assert normalize(expected) == expected, "expected file is not normalized"
     assert normalized["source"] == expected
     assert printed["source"] == expected_text
-    print(f"Source, Python and Rust match {expected_path}; captures: {args.output}")
+    print(f"Source, Python and Rust match {expected_path} ({len(expected.nodes)} canonical nodes).")
+    print(f"Original captures in {args.output}: " + ", ".join(
+        f"{name} {len(program.nodes)} nodes" for name, program in programs.items()
+    ))
     print("Rust cost 2 is a separate unchanged-history replay observation; original typed snapshot assertions run in the binary.")
     print(f"Python: {sys.executable}; SDK: {generated.__file__}")
 

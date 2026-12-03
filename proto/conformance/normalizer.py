@@ -35,8 +35,8 @@ def normalize(program):
     """Canonicalize an admitted Program for cross-frontend comparison.
 
     Declarations anchor the setup order by exact names. Ordered syntax roots
-    anchor a postorder traversal of the expression DAG. Only exact scalar
-    leaves may share a new node ID. Parameter display names are ignored.
+    anchor a postorder traversal of the expression DAG. Exact typed syntax
+    receives one node ID across all uses. Parameter display names are ignored.
     """
     if program.DESCRIPTOR.full_name != "egglog.v1.Program":
         raise TypeError("expected generated egglog.v1.Program")
@@ -79,7 +79,7 @@ def normalize(program):
 
     nodes = []
     node_ids = {}
-    scalar_ids = {}
+    structural_ids = {}
     scalar_kinds = {"i64", "f64_bits", "string", "bool", "unit", "big_int", "big_rat", "rational"}
     for index, node in enumerate(program.nodes):
         kind = node.WhichOneof("kind")
@@ -110,16 +110,13 @@ def normalize(program):
             node.sort_id = sort_ref(node.sort_id)
             if node.WhichOneof("kind") == "call":
                 node.call.args[:] = [node_ids[child] for child in node.call.args]
-            elif node.WhichOneof("kind") == "primitive_value":
-                # The normalized sort, selected scalar arm and exact payload
-                # (including IEEE-754 bits) all participate in identity.
-                key = node.SerializeToString(deterministic=True)
-                if key in scalar_ids:
-                    node_ids[current] = scalar_ids[key]
-                    continue
-                scalar_ids[key] = len(nodes)
-            node_ids[current] = len(nodes)
-            nodes.append(node)
+            # Canonical child and sort indices make this a shallow key even for
+            # a deep DAG. Oneof selection and optional field presence survive.
+            key = node.SerializeToString(deterministic=True)
+            if key not in structural_ids:
+                structural_ids[key] = len(nodes)
+                nodes.append(node)
+            node_ids[current] = structural_ids[key]
         return node_ids[index]
 
     def call_refs(call):
@@ -201,8 +198,13 @@ def normalize(program):
             for child in command.loop.body:
                 command_refs(child)
             fact_refs(command.loop.until)
-        elif kind == "check":
-            fact_refs(command.check.facts)
+        elif kind == "seq":
+            for child in command.seq.commands:
+                command_refs(child)
+        elif kind == "fail":
+            command_refs(command.fail)
+        elif kind in {"check", "prove"}:
+            fact_refs(getattr(command, kind).facts)
         elif kind == "extract":
             command.extract.roots[:] = [node_ref(index) for index in command.extract.roots]
         elif kind != "freeze":

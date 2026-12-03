@@ -232,10 +232,10 @@ message Program {
   };
 
   // Expression arena. Binding nodes also establish typed global slots at setup.
-  // Evaluate shared ordinary nodes lazily at first demand,
-  // retaining results within one Action command execution (including actions
-  // in loops) or one rule firing's ordered actions. Start a fresh ordinary memo for
-  // each such execution. Query patterns do not use this evaluation memo.
+  // At each evaluated use, the node behaves as a copy of its entire subtree.
+  // Evaluate ordered demands independently, regardless of arena sharing. Use
+  // Action.let and Node.var to evaluate once and reuse the value. Query facts
+  // and inert data retain their existing contexts. Sharing creates no binder.
   repeated Node nodes = 2;
 
   // Concrete sorts, unique by resolved sort as specified on Sort.
@@ -594,14 +594,15 @@ message Unit {}
 // ACTIONS — mutations, usable in rules or as commands.
 // ---------------------------------------------------------------------------
 
-// An ordered mutation or expression evaluation. Shared ordinary nodes retain
-// their first-demand result within this Action or the enclosing rule firing's
-// ordered actions. No evaluation moves before its first demand. Persistent
-// global assignment uses Command.let rather than a rule action.
+// An ordered mutation or expression evaluation. Each evaluated use has the
+// same behavior as the corresponding occurrence in the unfolded tree,
+// including effects, failures, and reads of intervening writes. An
+// implementation can avoid redundant evaluation when this preserves behavior.
+// A row address evaluates its arguments without evaluating the addressed call.
+// Persistent global assignment uses Command.let rather than a rule action.
 // Set, delete, subsume and SetCost are standalone actions, not value expressions.
 // Execute action lists in order; each Set uses the function's conflict policy
 // if that write conflicts. Rule matches and rebuilds have no global order here.
-// Ordinary memos reset for each Action command execution, including inside loops.
 // Writes commit in command order. Bindings introduced by fresh and let are
 // immutable lexical locals, referenced by Node.var with the bound sort. They
 // become visible only after the action succeeds and cannot shadow other locals
@@ -694,8 +695,8 @@ message SetCost {
 // and primitive sorts are resolved by canonical name against GetBuiltins;
 // their descriptors are not input declarations.
 // Compare referenced expression subgraphs structurally, not request-local
-// indices. Documentation does not participate in semantic identity. Preserve
-// sharing where it controls first-demand evaluation.
+// indices or sharing. Compare exact payloads and references in the binder of
+// each occurrence. Documentation does not participate in semantic identity.
 // Callable names are unique across Constructor, Function, Relation and
 // UserDefinedPrimitive, including ambient builtin primitives. Equality sorts
 // and primitive sorts occupy distinct nominal namespaces, selected by Sort's
@@ -923,7 +924,7 @@ message GenericSignature {
 // ---------------------------------------------------------------------------
 
 // An immutable rule/rewrite value. Content identity includes its resolved typed
-// body, ordered query/actions, options and represented graph sharing; arena IDs,
+// body, ordered query/actions and options. Arena IDs, node sharing,
 // labels and documentation do not identify it. Intern content on the handle
 // independently of collection names, retaining the compiled state and cursors
 // when the same rule is selected through different names or inline collections.
@@ -1034,7 +1035,7 @@ message RulesetSelection {
 // ---------------------------------------------------------------------------
 
 // One command. AddRules is valid only directly in Program.commands. Other
-// commands may appear in Loop, subject to their execution requirements.
+// commands may appear in Loop or Seq, subject to their execution requirements.
 message Command {
   option (buf.validate.message).cel = {
     id: "command.no_wrapped_add_rules"
@@ -1081,16 +1082,17 @@ message Command {
     Explain explain = 19;
     Let let = 20;
     AddRules add_rules = 21;
+    Seq seq = 22;
   }
 }
 
-// Assign a global slot at this command's position, including inside Loop or Fail.
+// Assign a global slot at this command's position, including inside Loop, Seq or Fail.
 // binding must directly index a Node.binding; value must have the same resolved
 // sort. Evaluate value before replacing the old value. A self-read sees the old
 // value; failed evaluation retains it and any completed prefix effects. Sequential
 // same-sort assignments overwrite.
 // The slot's type exists after setup even if this command never executes.
-// Initializers can read preceding locals and use a fresh expression memo.
+// Initializers can read preceding locals from their command list.
 // Reassignment contributes to loop progress through ordinary write tracking.
 message Let {
   optional uint32 binding = 1 [(buf.validate.field).required = true];
@@ -1247,22 +1249,17 @@ enum Extractor {
 // in order, including empty selections. Then emit reconstruction actions and
 // assignments to populated global slots. No queries, Runs or loops execute.
 //
-// Allocate a distinct scoped class reference for each class that cannot obtain
-// a representative from emitted rows without a forward dependency. Use a
-// typed Action.fresh for ungrounded and empty classes, including unreachable
-// ones. If an emitted row can produce a grounded representative without a
-// forward dependency, bind it with Action.let or allocate a fresh anchor and
-// union the row with it. Binding a grounded representative avoids an extra
-// allocation and union. Choose non-conflicting lexical names within the
-// reconstruction command list. Generated spellings such as __snapshot_class_0
-// are ordinary locals and have no meaning outside that binder. Shared class
-// references are typed locals, so recursive class relationships never require
-// expression cycles. To restore a constructor row, evaluate its Call over
-// those references and union its result with its recorded output class when
-// needed. Neither
-// fresh nor let adds a visible user table declaration or global slot. Proof
-// implementations may use private witnesses with distinct identities; these
-// are never user rows and do not restore original derivations.
+// Immediately after AddRules, emit the complete prefix of typed Action.fresh
+// commands, one for each canonical class, including grounded, empty, and
+// unreferenced classes. Allocate these locals before restoring any rows.
+// Choose distinct lexical names within the reconstruction list. Generated
+// spellings have no meaning outside that binder. The prefix resolves row and
+// container references without selecting representatives or ordering rows by
+// class dependencies. To restore a constructor row, evaluate its Call over
+// those references and union its result with its recorded output class. Fresh
+// creates no visible user table or global slot. Proof implementations may use
+// private witnesses with distinct identities; these are never user rows and
+// do not restore original derivations.
 //
 // Emit relation rows as Action.term Calls. Write every function row, including
 // Unit outputs, with Set after referenced class identities are established.
@@ -1336,6 +1333,22 @@ message Loop {
   repeated Fact until = 4;
   // Absent is unbounded; zero executes no body or until check.
   optional uint64 max_iterations = 3;
+}
+
+// Execute one command list once in order. The list gets an independent binder
+// for action locals and local schedulers; it does not inherit action locals.
+// A failing child stops the list and retains completed effects. A Seq does not
+// add an iteration coordinate. A completed top-level Seq emits one aggregate
+// RunResult; a nested Seq contributes progress to its enclosing control.
+// An empty Seq returns updated=false and can_stop=true when top-level.
+message Seq {
+  option (buf.validate.message).cel = {
+    id: "seq.no_add_rules"
+    message: "AddRules must be a direct Program command"
+    expression: "this.commands.all(c, !has(c.add_rules))"
+  };
+
+  repeated Command commands = 1;
 }
 
 // Inspect selected registered rule query plans without executing or advancing
@@ -1622,26 +1635,29 @@ message RunProgramOutput {
       " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq)))))))"
       ")"
   };
-  repeated Node nodes = 1; // children precede their parent as in Program
-  repeated Sort sorts = 2; // unique concrete sorts, as in Program
+  // Children precede parents. Sharing has no evaluation semantics, as in Program.
+  repeated Node nodes = 1;
+  // Concrete sorts must be unique by resolved sort, as in Program.
+  repeated Sort sorts = 2;
   // Completion order. Only completed top-level controls return RunResult;
   // observations are delivered at every depth, including during loops.
   repeated CommandOutput outputs = 3;
 }
 
 // One dynamic command execution in the submitted Program. path[0] indexes
-// Program.commands; each later component indexes the previous Loop
-// command's body, resolving through any Fail wrappers at that position.
+// Program.commands; each later component indexes the previous Loop body or
+// Seq command list, resolving through any Fail wrappers at that position.
 // Wrappers add no path component or iteration coordinate. A list-site failure
 // locates the outer wrapper; Error.site separately identifies authored code.
 // iterations gives the zero-based iteration of each enclosing
-// loop, outermost first. It does not include the target loop's own iteration.
+// loop, outermost first. Seq does not add a coordinate. The target loop's own
+// iteration is excluded.
 // Bounds and command kinds are checked against the request, not this response.
 message CommandLocation {
   option (buf.validate.message).cel = {
     id: "command_location.iteration_depth"
-    message: "one iteration coordinate is required per enclosing loop"
-    expression: "size(this.path) == size(this.iterations) + 1"
+    message: "iteration coordinates cannot outnumber enclosing command lists"
+    expression: "size(this.path) > size(this.iterations)"
   };
 
   repeated uint32 path = 1 [(buf.validate.field).repeated.min_items = 1];
@@ -1717,7 +1733,7 @@ enum ErrorCode {
 // ---------------------------------------------------------------------------
 
 // Observations match the located command, including inside loops. Only completed
-// top-level Run/Loop commands emit RunResult. Fail suppresses every
+// top-level Run, Loop and Seq commands emit RunResult. Fail suppresses every
 // requested output from its child. Errors appear in the final chunk; completed
 // prefixes remain observable.
 message CommandOutput {
@@ -1890,7 +1906,7 @@ message ProofCongr {
   optional uint32 child_proof = 3 [(buf.validate.field).required = true];
 }
 
-// One completed top-level Run/Loop, independent of diagnostics.
+// One completed top-level Run, Loop or Seq, independent of diagnostics.
 // Preserve native updated/can_stop, including conservative compound aggregation
 // and helper work; do not recompute stopping from diagnostic history.
 message RunResult {

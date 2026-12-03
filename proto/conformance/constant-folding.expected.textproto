@@ -87,32 +87,6 @@ nodes {
 }
 nodes {
   sort_id: 1
-  call {
-    func: "egglog.core.i64.add"
-    args: 7
-    args: 9
-  }
-}
-nodes {
-  sort_id: 0
-  call {
-    func: "Num"
-    args: 7
-  }
-}
-nodes {
-  sort_id: 0
-  call {
-    func: "Num"
-    args: 9
-  }
-}
-nodes {
-  sort_id: 0
-  binding: "sum"
-}
-nodes {
-  sort_id: 1
   primitive_value {
     i64: 5
   }
@@ -121,19 +95,15 @@ nodes {
   sort_id: 0
   call {
     func: "Num"
-    args: 18
+    args: 14
   }
 }
 nodes {
   sort_id: 1
   call {
     func: "value"
-    args: 17
+    args: 0
   }
-}
-nodes {
-  sort_id: 0
-  binding: "sum"
 }
 sorts {
   eq: "Math"
@@ -174,14 +144,14 @@ commands {
               func: "value"
               args: 6
             }
-            value: 14
+            value: 12
           }
         }
         actions {
           subsume {
             func: "Add"
-            args: 15
-            args: 16
+            args: 8
+            args: 10
           }
         }
         query {
@@ -207,21 +177,21 @@ commands {
   check {
     facts {
       eq {
-        lhs: 17
-        rhs: 19
+        lhs: 0
+        rhs: 15
       }
     }
     facts {
       eq {
-        lhs: 20
-        rhs: 18
+        lhs: 16
+        rhs: 14
       }
     }
   }
 }
 commands {
   extract {
-    roots: 21
+    roots: 0
     variants: 1
     extractor: EXTRACTOR_TREE
   }

@@ -23,12 +23,13 @@ references from an earlier request cannot be reused without importing them.
 | `Sort`, `Node` | Explicit types and shared expression graphs |
 | `Constructor`, `Function`, `Relation`, `UserDefinedPrimitive` | Immutable callable definitions in separate Program collections |
 | `Rule`, `Ruleset`, `AddRules` | Immutable inline rule collections and ordered registration in named sets |
-| `Command`, `Action`, `Loop` | Ordered execution and repeated command bodies |
+| `Command`, `Action`, `Seq`, `Loop` | Ordered execution, scoped sequences and repeated command bodies |
 | `BuiltinCatalog` | Backend-provided primitive sorts and signatures |
 | `EGraphSnapshot` | Logical creation options and a reconstruction Program |
 
 Declarations establish the vocabulary for the whole Program. They are installed
-before commands, without executing their bodies, and cannot occur in `Loop`.
+before commands, without executing their bodies. Nested command lists do not
+install declarations.
 `constructors`, `functions`, `relations` and `user_defined_primitives` share one
 callable namespace; their field order does not determine installation order.
 Input `Sort.eq` entries establish nominal equality sorts; `Node.binding` entries
@@ -117,11 +118,13 @@ carry opaque bytes and explicit child references. Computation uses `Call` or
 intrinsic `Apply{function,args}`. There is no public application primitive;
 frontends can wrap Apply in deferred code for first-class callbacks.
 
-Shared nodes retain their first-demand result within one Action command
-or one rule firing's action list. Queries use ordered `Fact` occurrences.
-An equality fact tests its two operands, while `Action.union` merges two
-values of the same nominal equality sort. Duplicate fact occurrences and
-operand order are preserved even when their expressions share arena nodes.
+Node sharing compresses the wire representation. Each evaluated use behaves
+like its own copy of the subtree, including reads, effects and failures.
+Use `Action.let` with `Node.var` to evaluate once and reuse the value. Row
+addresses evaluate their arguments and access the named row without calling
+it as an expression. Queries retain the order and duplicates of authored
+`Fact` occurrences. An equality fact tests two operands. `Action.union`
+merges two values of the same nominal equality sort.
 
 `Action.let` binds a value locally and `Action.fresh` allocates a new empty
 class of a specified equality sort. They introduce immutable lexical names
@@ -147,9 +150,13 @@ Completed outputs and effects remain visible if a later operation fails.
 Preparation checks precede execution; execution is not an atomic transaction.
 
 `Run` performs one round. `Loop` repeats commands until an iteration can stop,
-its `until` query matches, or its optional maximum is reached. A count is a cap,
-not a request to force quiet iterations. Completed top-level Run/Loop commands
-emit `RunResult{updated,can_stop}`; nested controls do not emit separate results.
+its `until` query matches, or its optional maximum is reached. `Seq` executes
+its nested list once, from left to right, with its own action-local and local
+scheduler binder. Its child indices appear in command locations. Iteration
+coordinates come only from enclosing loops. Completed top-level Run, Loop
+and Seq commands emit one aggregate `RunResult{updated,can_stop}`. Nested
+controls contribute to that result. Empty Seq reports no change and permits
+stopping. A child failure leaves completed effects in place and stops the list.
 Detailed diagnostics are opt-in format-tagged bytes; backend profiling and query
 plans are not a second portable report model.
 
@@ -178,17 +185,13 @@ arenas. Full checking can also depend on host semantics and declarations.
 
 `Freeze` returns `EGraphSnapshot{options,program}`. The Program includes
 installed user declarations and nominal sorts, current named rulesets as
-`AddRules` commands, and actions reconstructing the logical graph. Scoped
-locals name class representatives. Use `Action.fresh` for a class without a
-grounded representative, including an unreferenced empty class. When a row
-can produce a representative without a forward dependency, the producer can
-bind it with `Action.let` or union it with a freshly allocated class. The
-prototype allocates all class anchors before restoring rows. Every row can
-then refer to its input and output classes without selecting representatives
-or sorting rows by class dependencies. Choose distinct local names within
-the reconstruction. A constructor row can be unioned with its designated
-output even when the resulting e-graph is cyclic. Function rows
-use Set.
+`AddRules` commands, and actions reconstructing the logical graph. After the
+rules, the snapshot allocates one typed `Action.fresh` anchor for every canonical
+class, including grounded, cyclic, empty, and unreferenced classes. The complete
+allocation prefix precedes row restoration. Each row can then refer to its input
+and output classes without selecting representatives or sorting rows by class
+dependencies. Constructor results are unioned with the designated classes.
+Function rows use Set.
 Costs and subsumption are restored after insertion. Global slots remain
 declared even when unset. Backend-only sorts, private witnesses and registration
 caches do not appear as user state.

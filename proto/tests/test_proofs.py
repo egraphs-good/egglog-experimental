@@ -40,8 +40,8 @@ class ExpectedFailureSchemaTests(unittest.TestCase):
             "fail", ir.Command(kind=Oneof("check", ir.Check())),
         ))))
         self.assertEqual(nested.to_binary(), bytes.fromhex("8201058201021200"))
-        for encoded in ("", "820100", "820103820100", "820103b20100"):
-            # The last child contains unknown arm 22, not an expected failure.
+        for encoded in ("", "820100", "820103820100", "820103ba0100"):
+            # The last child contains unknown arm 23, not an expected failure.
             with self.subTest(encoded=encoded), self.assertRaises(ValidationError):
                 validate(ir.Command.from_binary(bytes.fromhex(encoded)))
         for invalid in (
@@ -74,8 +74,16 @@ class ExpectedFailureSchemaTests(unittest.TestCase):
         )
         validate(error)
         self.assertEqual(ir.Error.from_binary(error.to_binary()), error)
+        # Nested Seq paths can have fewer iteration coordinates than depth.
         for location in (
             ir.CommandLocation(path=[0, 0], iterations=[]),
+            ir.CommandLocation(path=[0, 0, 0], iterations=[0]),
+        ):
+            with self.subTest(location=location):
+                validate(location)
+                self.assertEqual(ir.CommandLocation.from_binary(location.to_binary()), location)
+        for location in (
+            ir.CommandLocation(path=[]),
             ir.CommandLocation(path=[0, 0], iterations=[0, 0]),
         ):
             with self.subTest(location=location), self.assertRaises(ValidationError):
@@ -142,14 +150,37 @@ class RulesetSchemaTests(unittest.TestCase):
                 with self.subTest(rule=rule, program=program), self.assertRaises(ValidationError):
                     validate(program)
 
-    def test_add_rules_cannot_be_wrapped_or_repeated_in_a_loop(self):
+    def test_add_rules_must_be_a_direct_program_command(self):
         addition = ir.Command(kind=Oneof("add_rules", ir.AddRules(name="g")))
         for command in (
             ir.Command(kind=Oneof("fail", addition)),
             ir.Command(kind=Oneof("loop", ir.Loop(body=[addition], max_iterations=0))),
+            ir.Command(kind=Oneof("seq", ir.Seq(commands=[addition]))),
+            ir.Command(kind=Oneof("loop", ir.Loop(max_iterations=0, body=[
+                ir.Command(kind=Oneof("seq", ir.Seq(commands=[addition]))),
+            ]))),
+            ir.Command(kind=Oneof("seq", ir.Seq(commands=[
+                ir.Command(kind=Oneof("fail", addition)),
+            ]))),
         ):
             with self.subTest(command=command), self.assertRaises(ValidationError):
                 validate(ir.Program(commands=[command]))
+
+    def test_seq_round_trips_ordered_commands_including_empty_sequences(self):
+        empty = ir.Command(kind=Oneof("seq", ir.Seq()))
+        self.assertEqual(empty.to_binary(), bytes.fromhex("b20100"))
+        sequence = ir.Command(kind=Oneof("seq", ir.Seq(commands=[
+            ir.Command(kind=Oneof("run", ir.Run())),
+            empty,
+            ir.Command(kind=Oneof("check", ir.Check())),
+        ])))
+        program = ir.Program(commands=[sequence])
+        for decoded in (
+            ir.Program.from_binary(program.to_binary()),
+            ir.Program.from_json(program.to_json()),
+        ):
+            validate(decoded)
+            self.assertEqual(decoded, program)
 
     def test_run_selections_distinguish_empty_default_unknown_and_literals(self):
         rule = ir.Rule(kind=Oneof("rule", ir.RuleBody()), eval_mode=ir.RuleEvalMode.SEMINAIVE)
