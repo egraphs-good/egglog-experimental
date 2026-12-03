@@ -41,6 +41,7 @@ import "buf/validate/validate.proto";
 // Definitions installed on this handle may be referenced by name without
 // resending them. Node and sort indices refer to this Program's
 // arenas, not previous requests; all referenced entries must be included here.
+// A Node sort index must be explicitly present, including index zero.
 // Execute only commands, in order, and the expressions they demand. Unused
 // arena entries are not executed; arena membership is not an execution root.
 // Direct actions may introduce lexical locals, as described on Action. Slots
@@ -700,6 +701,11 @@ message SetCost {
 // the definition; conflicts within a namespace never shadow definitions.
 // Optional documentation does not affect semantic identity.
 // Absent and explicitly empty documentation remain distinct.
+// param_names supplies optional display names for fixed positional inputs.
+// An empty list supplies no names. Nonempty lists name every fixed input in
+// order. Names do not bind variables or change call matching, execution,
+// semantic identity, or conformance comparisons. On compatible redeclaration,
+// retain the first accepted declaration's list, including an empty list.
 // Table naming is a reflective String selector, distinct from the callable key.
 // Absence is a soft default of that key. Explicit public aliases take priority
 // over soft defaults; public_alias=key differs from absence, while
@@ -709,6 +715,11 @@ message SetCost {
 
 // A concrete constructor whose output is an equality sort.
 message Constructor {
+  option (buf.validate.message).cel = {
+    id: "constructor.param_names_arity"
+    message: "parameter names must cover every fixed input"
+    expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
+  };
   string name = 1 [(buf.validate.field).string.min_len = 1];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
   uint32 output = 3; // index into the enclosing `sorts`
@@ -725,6 +736,12 @@ message Constructor {
   bool hidden = 6;
 
   optional string doc = 9;
+  repeated string param_names = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
 
   oneof table_name {
     string public_alias = 12;
@@ -734,6 +751,11 @@ message Constructor {
 
 // A concrete table-backed function.
 message Function {
+  option (buf.validate.message).cel = {
+    id: "function.param_names_arity"
+    message: "parameter names must cover every fixed input"
+    expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
+  };
   string name = 1 [(buf.validate.field).string.min_len = 1];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
   uint32 output = 3; // index into the enclosing `sorts`
@@ -745,6 +767,12 @@ message Function {
   bool hidden = 5;
 
   optional string doc = 9;
+  repeated string param_names = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
 
   oneof table_name {
     string public_alias = 12;
@@ -756,10 +784,21 @@ message Function {
 // The declaration has no output field; typed calls have implicit sort Unit.
 // It has no merge body and is not a valid `Set` target.
 message Relation {
+  option (buf.validate.message).cel = {
+    id: "relation.param_names_arity"
+    message: "parameter names must cover every fixed input"
+    expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
+  };
   string name = 1 [(buf.validate.field).string.min_len = 1];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
 
   optional string doc = 9;
+  repeated string param_names = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
 
   oneof table_name {
     string public_alias = 12;
@@ -772,6 +811,11 @@ message Relation {
 // backend-published ambient capabilities checked by the receiver. No effect-inference algorithm or
 // fallback for recursive definitions is prescribed.
 message UserDefinedPrimitive {
+  option (buf.validate.message).cel = {
+    id: "user_defined_primitive.param_names_arity"
+    message: "parameter names must cover every fixed input"
+    expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
+  };
   string name = 1 [(buf.validate.field).string.min_len = 1];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
   uint32 output = 3; // index into the enclosing `sorts`
@@ -780,6 +824,12 @@ message UserDefinedPrimitive {
   optional uint32 body = 4 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
 
   optional string doc = 9;
+  repeated string param_names = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
 }
 
 // Read-only configured-backend catalog. Signatures and their sort patterns are
@@ -820,9 +870,21 @@ message PrimitiveSort {
 // A backend-provided callable. A Program calls its canonical name without
 // declaring it. Its implementation and context capabilities remain native.
 message Primitive {
+  option (buf.validate.message).cel = {
+    id: "primitive.param_names_arity"
+    message: "parameter names must cover every fixed input"
+    expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.signature.inputs)"
+  };
   string name = 1 [(buf.validate.field).string.min_len = 1];
   GenericSignature signature = 2 [(buf.validate.field).required = true];
   optional string doc = 5;
+  // Only signature.inputs have names. Repeated varargs positions are unnamed.
+  repeated string param_names = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
 }
 
 // An ordinary primitive signature: a fixed prefix followed by zero or more
@@ -944,7 +1006,8 @@ message Ruleset {
 // structural rule to the same set is a no-op; labels do not identify rules.
 // A new member starts with its existing rule execution state if already
 // registered via another selection, or fresh state if never registered.
-// An empty addition can establish an empty named set.
+// An addition with zero rules can establish an empty named set. Inside a
+// Loop, Run can select an existing named set or an inline Ruleset.
 message AddRules {
   string name = 1;
   repeated Rule rules = 2;
@@ -1206,6 +1269,9 @@ enum Extractor {
 // trusted materialization and requires the appropriate host codecs.
 // If any required state/definition/value cannot be represented,
 // Freeze fails with RUNTIME_FAILURE instead of returning a partial export.
+// The current native prototype also returns RUNTIME_FAILURE for Freeze in
+// encoded execution modes. Restoration there requires native support for
+// scoped allocation with private witnesses.
 // Export completeness, canonical keys and reference preservation are normative
 // obligations, not established by Program's local CEL checks.
 message Freeze {}
@@ -1712,7 +1778,9 @@ message ProofResult {
   // Directed, normalized rules actually used in this proof, interned within
   // this result. They reference the enclosing RunProgramOutput arenas. A
   // bidirectional rewrite contributes its used directions separately. A
-  // generated native rule need not have an authored counterpart.
+  // generated native rule need not have an authored counterpart. The producer
+  // needs the exact normalized rule used by the native checker. A rule-name
+  // string or the authored body alone cannot establish this correspondence.
   repeated Rule rules = 4;
 }
 

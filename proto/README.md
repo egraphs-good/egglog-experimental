@@ -43,10 +43,17 @@ is harmless; conflicting definitions do not replace installed ones. A later
 Program can use an installed definition without resending it. Callables share
 one namespace; equality sorts, primitive sorts and global bindings have their own.
 
-Callable inputs are ordered sort indices. Parameter names, keyword arguments and
-defaults belong to frontend presentation mappings. A frontend can explicitly
-choose an Egglog declaration name; that exact name is its identity, without an
-implicit namespace added to the override.
+Callable inputs are ordered sort indices. The optional `param_names` list
+provides display names for those positions. A nonempty list must name every
+fixed input with distinct, nonempty strings. For catalog primitives, the
+list covers fixed inputs and leaves the repeated part of a variadic
+signature unnamed. Calls stay positional. Frontends can use the names to
+offer keyword arguments or generate signatures. Keyword and default
+resolution happens before a call is encoded. Parameter names do not affect
+definition identity or call compatibility.
+
+A frontend can explicitly choose an Egglog declaration name. That exact name
+identifies the declaration.
 
 `Node.var` is local to its query, command list, rule firing or deferred-code binder. `Node.binding` reads a global
 slot; the same spelling can appear in both. `Let{binding,value}` addresses a
@@ -70,7 +77,9 @@ The last Run selects both named rules and the inline cleanup rule. Inline
 collections support one-shot schedules without publishing a name. The empty
 name selects the default set. Unknown names select no rules. Rule preparation
 checks all definitions, including literals in zero-iteration loop bodies.
-AddRules is a top-level command. There is no replacement or clearing operation.
+`AddRules` is a top-level command. An empty addition can establish a named
+set without adding rules. A Run inside a loop can select a registered name
+or carry an inline ruleset. Membership is additive.
 
 Rule content and incremental state are independent of collection names.
 A Run selects shared rule content once, even when several selections include
@@ -79,7 +88,9 @@ conjoins facts, and `RuleBody.actions` executes in order.
 
 ## Typed expression graphs
 
-Each node carries an explicit sort index, including zero. Keep one entry per
+Each node carries an explicit sort index, including zero. Older producers
+that relied on the implicit zero default must regenerate their SDK and emit
+`sort_id: 0` explicitly. Keep one entry per
 distinct sort and place expression children before their parent, even in
 deferred code. Indices support sharing within a message and require no shared
 memory between frontend and backend. Calls name one exact definition; the IR
@@ -111,10 +122,11 @@ operand order are preserved even when their expressions share arena nodes.
 
 `Action.let` binds a value locally and `Action.fresh` allocates a new empty
 class of a specified equality sort. They introduce immutable lexical names
-for subsequent actions in the current command list or rule firing. A loop
-iteration has its own scope. `Command.let` writes a global slot and can
-store a value from a local. A local expires with its scope. The allocated
-class and any rows referencing it can survive.
+for the rest of the command list or rule firing. Each loop iteration starts
+with a new binder. Nested command lists have their own binder, while `Fail`
+uses the surrounding binder. `Command.let` can copy a local into a global
+slot. A local expires with its scope. The allocated class and any rows
+referencing it can survive.
 
 ## Results and observations
 
@@ -154,9 +166,10 @@ and ordering remain outside the protocol; requests select a registered model.
 Proof responses include a result-local arena of directed normalized rules.
 A proof step references its rule by index. Its premises align with the
 normalized rule's query order, including facts introduced for nested calls.
-A bidirectional rewrite contributes each used direction separately. Rule
-labels remain optional. The rules reference the enclosing response's node and
-sort arenas; full checking can also depend on host semantics and declarations.
+A bidirectional rewrite contributes each used direction separately. The arena
+can also contain generated native rules with no authored counterpart. Labels
+are optional. The rules reference the enclosing response's node and sort
+arenas. Full checking can also depend on host semantics and declarations.
 
 ## Logical state and input history
 
@@ -194,8 +207,10 @@ frontend scope operations, not Program commands.
 
 The execution prototypes use an in-process `protobuf::Engine`, a text
 Source producer and renderer, and higher-level Python and Rust APIs. The
-service manages graph handles independently of the transport. Clone and
-Destroy support frontend push/pop by retaining or discarding a handle. Host
+service manages graph handles independently of the transport. Clone and Destroy support frontend push/pop by retaining or discarding a
+handle. The text frontend submits the Programs on each side of a push or
+pop separately, so declarations between the boundaries are installed on the
+selected handle. Host
 and transport failures surface separately from the terminal Error frames for
 submitted commands.
 
@@ -204,12 +219,14 @@ still need matching codecs to interpret exact payloads and follow their child
 references. Ordered declarations, replace/clear ruleset operations, functional
 graph navigation and separately versioned packages are outside this revision.
 
-[Three-frontend conformance](conformance/README.md) requires integrations
-built against this schema. The previous native prototype executed normal-mode
-Freeze and returned an error in proof mode. This branch validates the revised
-wire fixtures locally. Native replay of scoped fresh, proof-mode Freeze with
-private witnesses, and exporting normalized directed rules need checks on the
-matching runtime. Proof-mode restoration may produce different derivations.
+[Three-frontend conformance](conformance/README.md) uses integrations built
+against this schema. The matching native prototype executes and replays
+normal-mode Freeze, including snapshots containing fresh allocation. Freeze
+in proof mode returns an unsupported error pending core support for scoped
+actions and private witnesses in encoded execution. Exporting proof results
+with rules relies on a native core API that exposes the exact normalized
+rule used for each justification. That API was exercised with a local core
+patch.
 
 ## Generated messages and checks
 

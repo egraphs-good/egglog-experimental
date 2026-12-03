@@ -1,8 +1,4 @@
-"""Ordering-only comparison for the first-order constant-folding fixture.
-
-This deliberately is not a semantic equivalence checker. Every allocated node
-and sort survives; only their positions and the references to them change.
-"""
+"""Structural comparison for the first-order constant-folding fixture."""
 
 from collections import defaultdict
 
@@ -36,11 +32,11 @@ def schema_messages(generated):
 
 
 def normalize(program):
-    """Return a permutation of an admitted Program, without editing its content.
+    """Canonicalize an admitted Program for cross-frontend comparison.
 
     Declarations anchor the setup order by exact names. Ordered syntax roots
-    anchor a postorder traversal of the expression DAG. Unreferenced leaves
-    and sorts are retained; unrooted calls are unsupported.
+    anchor a postorder traversal of the expression DAG. Only exact scalar
+    leaves may share a new node ID. Parameter display names are ignored.
     """
     if program.DESCRIPTOR.full_name != "egglog.v1.Program":
         raise TypeError("expected generated egglog.v1.Program")
@@ -58,6 +54,8 @@ def normalize(program):
             if declaration.name in names:
                 raise UnsupportedProgram("duplicate callable names")
             names.add(declaration.name)
+            if "param_names" in declaration.DESCRIPTOR.fields_by_name:
+                declaration.ClearField("param_names")
         collection.sort(key=lambda declaration: declaration.name)
     sorts = []
     sort_ids = {}
@@ -81,6 +79,7 @@ def normalize(program):
 
     nodes = []
     node_ids = {}
+    scalar_ids = {}
     scalar_kinds = {"i64", "f64_bits", "string", "bool", "unit", "big_int", "big_rat", "rational"}
     for index, node in enumerate(program.nodes):
         kind = node.WhichOneof("kind")
@@ -111,6 +110,14 @@ def normalize(program):
             node.sort_id = sort_ref(node.sort_id)
             if node.WhichOneof("kind") == "call":
                 node.call.args[:] = [node_ids[child] for child in node.call.args]
+            elif node.WhichOneof("kind") == "primitive_value":
+                # The normalized sort, selected scalar arm and exact payload
+                # (including IEEE-754 bits) all participate in identity.
+                key = node.SerializeToString(deterministic=True)
+                if key in scalar_ids:
+                    node_ids[current] = scalar_ids[key]
+                    continue
+                scalar_ids[key] = len(nodes)
             node_ids[current] = len(nodes)
             nodes.append(node)
         return node_ids[index]
@@ -239,6 +246,6 @@ def normalize(program):
     result.nodes.extend(nodes)
     del result.sorts[:]
     result.sorts.extend(sorts)
-    assert len(result.nodes) == len(program.nodes)
+    assert len(node_ids) == len(program.nodes)
     assert len(result.sorts) == len(program.sorts)
     return result

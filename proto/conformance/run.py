@@ -154,7 +154,7 @@ def main():
     for name in ("python", "rust"):
         if normalized[name] != normalized["source"]:
             diff = "".join(difflib.unified_diff(printed["source"].splitlines(True), printed[name].splitlines(True), fromfile="source", tofile=name))
-            raise AssertionError(f"{name} differs from Source after ordering only:\n{diff}")
+            raise AssertionError(f"{name} differs from Source after normalization:\n{diff}")
         assert printed[name] == printed["source"]
     expected_path = HERE / "constant-folding.expected.textproto"
     if args.update_expected:

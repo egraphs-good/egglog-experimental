@@ -17,9 +17,19 @@ TYPES = schema_messages(generated)
 Program = TYPES["Program"]
 
 
-def example_blocks():
+def example_frames():
     example = (HERE.parent / "examples" / "constant-folding.md").read_text()
-    return re.findall(r"^```textproto\n(.*?)^```", example, re.S | re.M)
+    blocks = re.findall(r"^```textproto\n(.*?)^```", example, re.S | re.M)
+    frames = (
+        ("create", "CreateEGraphRequest"), ("created", "CreateEGraphResponse"),
+        ("run", "RunProgramRequest"), ("report", "RunProgramResponse"),
+        ("extraction", "RunProgramResponse"), ("run_end", "RunProgramResponse"),
+        ("freeze", "RunProgramRequest"), ("snapshot", "RunProgramResponse"),
+        ("freeze_end", "RunProgramResponse"), ("late_run", "RunProgramRequest"),
+        ("error", "RunProgramResponse"),
+    )
+    return {label: text_format.Parse(block, TYPES[name]())
+            for (label, name), block in zip(frames, blocks, strict=True)}
 
 
 def fixture():
@@ -91,6 +101,22 @@ class OrderingTests(unittest.TestCase):
         self.assertEqual(normalized.nodes[lhs].call.func, "Num")
         self.assertLess(normalized.nodes[lhs].call.args[0], lhs)
 
+    def test_duplicate_actions_survive_scalar_sharing(self):
+        program = fixture()
+        body = program.commands[0].add_rules.rules[0].rule
+        program.nodes.add().CopyFrom(program.nodes[1])
+        for value in (1, len(program.nodes) - 1):
+            action = body.actions.add()
+            action.set.target.func = "value"
+            action.set.target.args.append(3)
+            action.set.value = value
+        program.functions.add(name="value", inputs=[0], output=1)
+        normalized = normalize(program)
+        actions = normalized.commands[0].add_rules.rules[0].rule.actions
+        self.assertEqual([action.WhichOneof("kind") for action in actions], ["union", "set", "set"])
+        self.assertEqual(actions[1], actions[2])
+        self.assertEqual(normalized.nodes[actions[1].set.value].primitive_value.i64, 5)
+
     def test_rejects_forward_edges_and_self_edges_even_on_unreferenced_nodes(self):
         for child in (5, 6):
             broken = fixture()
@@ -102,16 +128,103 @@ class OrderingTests(unittest.TestCase):
             ):
                 normalize(broken)
 
-    def test_cardinality_and_unreferenced_leaves(self):
+    def test_unreferenced_leaves_and_sorts(self):
         original = fixture()
         original.nodes.add(sort_id=0, binding="unused")
         original.nodes.add(sort_id=1).primitive_value.i64 = 5
         original.nodes.add(sort_id=1).primitive_value.i64 = 5
         original.sorts.add(eq="Unused", doc="")
         normalized = normalize(original)
-        self.assertEqual(len(normalized.nodes), len(original.nodes))
+        self.assertEqual(len(normalized.nodes), len(original.nodes) - 2)
+        self.assertIn("unused", [node.binding for node in normalized.nodes])
         self.assertEqual(len(normalized.sorts), len(original.sorts))
         self.assertEqual(normalize(normalized), normalized)
+
+    def test_shared_and_copied_scalars_compare_equal(self):
+        shared = Program()
+        for sort, payload in (
+            ("i64", "i64: 0"), ("f64", "f64_bits: 0"), ("String", 'string: ""'),
+            ("bool", "bool: false"), ("Unit", "unit {}"), ("BigInt", 'big_int: "-9"'),
+            ("BigRat", 'big_rat { numerator: "-2" denominator: "3" }'),
+            ("Rational", "rational { numerator: -2 denominator: 3 }"),
+        ):
+            index = len(shared.sorts)
+            shared.sorts.add().primitive.name = sort
+            text_format.Parse(payload, shared.nodes.add(sort_id=index).primitive_value)
+        original_ids = list(range(len(shared.nodes)))
+        roots = shared.commands.add().extract.roots
+        roots.extend(original_ids * 2)
+        copied = Program()
+        copied.CopyFrom(shared)
+        copied.nodes.extend(shared.nodes)
+        copied.commands[0].extract.roots[:] = range(len(copied.nodes))
+        normalized = normalize(copied)
+        self.assertEqual(normalized, normalize(shared))
+        self.assertEqual(normalized.commands[0].extract.roots, original_ids * 2)
+        self.assertEqual(normalize(normalized), normalized)
+
+    def test_float_bits_are_exact(self):
+        program = Program()
+        program.sorts.add().primitive.name = "f64"
+        # +0, -0, two quiet NaNs with different payloads, and a copy.
+        bits = [0, 1 << 63, 0x7FF8000000000001, 0x7FF8000000000002, 0x7FF8000000000001]
+        for value in bits:
+            program.nodes.add(sort_id=0).primitive_value.f64_bits = value
+        program.commands.add().extract.roots.extend(range(len(bits)))
+        normalized = normalize(program)
+        self.assertEqual([n.primitive_value.f64_bits for n in normalized.nodes], bits[:4])
+        self.assertEqual(normalized.commands[0].extract.roots, [0, 1, 2, 3, 2])
+
+    def test_scalar_sort_presence_is_required(self):
+        program = fixture()
+        program.nodes[1].ClearField("sort_id")
+        with self.assertRaisesRegex(UnsupportedProgram, "sort_id must be explicit"):
+            normalize(program)
+
+    def test_same_named_bindings_variables_and_calls_retain_record_identity(self):
+        for expression in ('binding: "slot"', 'var: "x"', 'call { func: "read_value" }',
+                           'call { func: "egglog.core.i64.add" args: 0 args: 0 }'):
+            with self.subTest(expression=expression):
+                shared = Program()
+                shared.sorts.add().primitive.name = "i64"
+                shared.functions.add(name="read_value", output=0)
+                shared.nodes.add(sort_id=0).primitive_value.i64 = 1
+                text_format.Parse(expression, shared.nodes.add(sort_id=0))
+                shared.commands.add().extract.roots.extend([1, 1])
+                separate = Program()
+                separate.CopyFrom(shared)
+                separate.nodes.add().CopyFrom(shared.nodes[1])
+                separate.commands[0].extract.roots[1] = 2
+                normalized = normalize(separate)
+                self.assertNotEqual(normalize(shared), normalized)
+                left, right = normalized.commands[0].extract.roots
+                self.assertNotEqual(left, right)
+                self.assertEqual(normalized.nodes[left], normalized.nodes[right])
+
+    def test_ignores_only_parameter_display_names_on_declarations(self):
+        program = fixture()
+        program.functions.add(name="value", inputs=[0], output=1)
+        program.relations.add(name="used", inputs=[0])
+        expected = normalize(program)
+        for decl in (*program.constructors, *program.functions, *program.relations):
+            decl.param_names.extend(f"x{i}" for i in range(len(decl.inputs)))
+        self.assertEqual(normalize(program), expected)
+        self.assertEqual(program.functions[0].param_names, ["x0"])
+
+    def test_deep_asymmetric_dag_preserves_order_and_sharing(self):
+        program = Program()
+        program.sorts.add(eq="Math")
+        program.nodes.add(sort_id=0, binding="seed")
+        for index in range(1500):
+            call = program.nodes.add(sort_id=0).call
+            call.func = "Add"
+            call.args.extend([0, index])
+        program.commands.add().extract.roots.extend([1500, 0, 1500])
+        self.assertEqual(normalize(program), program)
+        reversed_args = Program()
+        reversed_args.CopyFrom(program)
+        reversed_args.nodes[-1].call.args.reverse()
+        self.assertNotEqual(normalize(reversed_args), program)
 
     def test_duplicate_concrete_sorts_are_rejected_even_if_unused(self):
         for duplicate in ('eq: "Math" doc: "different"', 'primitive { name: "i64" }'):
@@ -148,37 +261,33 @@ class OrderingTests(unittest.TestCase):
             normalize(original)
 
     def test_worked_request_and_response_frames(self):
-        blocks = example_blocks()
-        messages = (
-            "CreateEGraphRequest", "CreateEGraphResponse", "RunProgramRequest",
-            "RunProgramRequest", "RunProgramResponse", "RunProgramResponse",
-            "RunProgramResponse", "RunProgramResponse", "RunProgramResponse",
-        )
-        self.assertEqual(len(blocks), len(messages))
-        for block, name in zip(blocks, messages, strict=True):
-            message = text_format.Parse(block, TYPES[name]())
-            validate(getattr(generated, name).from_binary(message.SerializeToString()))
-        request = text_format.Parse(blocks[2], TYPES["RunProgramRequest"]())
-        freeze = text_format.Parse(blocks[3], TYPES["RunProgramRequest"]())
-        request.program.commands.extend(freeze.program.commands)
+        frames = example_frames()
+        for message in frames.values():
+            sdk_type = getattr(generated, message.DESCRIPTOR.name)
+            validate(sdk_type.from_binary(message.SerializeToString()))
+        request = frames["run"].program
+        self.assertEqual(len(request.nodes), 23)
+        request.commands.extend(frames["freeze"].program.commands)
         expected = text_format.Parse((HERE / "constant-folding.expected.textproto").read_text(), Program())
-        self.assertEqual(normalize(request.program), expected)
+        self.assertEqual(len(expected.nodes), 22)
+        self.assertEqual(normalize(request), expected)
         self.assertEqual(normalize(expected), expected)
-        run, extraction, snapshot, end, error = [
-            text_format.Parse(block, TYPES["RunProgramResponse"]()) for block in blocks[4:]
-        ]
+        run, extraction = frames["report"], frames["extraction"]
         self.assertTrue(run.output.outputs[0].run.updated)
         variant = extraction.output.outputs[0].extraction.roots[0].variants[0]
         self.assertEqual(extraction.output.nodes[variant.cost].primitive_value.i64, 2)
         producer = extraction.output.nodes[variant.term].call
         self.assertEqual(producer.func, "Num")
         self.assertEqual(extraction.output.nodes[producer.args[0]].primitive_value.i64, 5)
-        assert_snapshot(snapshot.output.outputs[0].snapshot)
-        self.assertFalse(end.output.outputs)
-        self.assertEqual(error.error.context.commands[0].add_rules.name, "reject")
+        assert_snapshot(frames["snapshot"].output.outputs[0].snapshot)
+        for label in ("run_end", "freeze_end"):
+            self.assertTrue(frames[label].HasField("output"))
+            self.assertFalse(frames[label].output.outputs)
+        self.assertEqual(frames["late_run"].program.commands[0].run.rulesets[0].name, "reject")
+        self.assertEqual(frames["error"].error.context.commands[0].add_rules.name, "reject")
 
     def test_snapshot_rejects_subsumption_before_the_row_exists(self):
-        frame = text_format.Parse(example_blocks()[6], TYPES["RunProgramResponse"]())
+        frame = example_frames()["snapshot"]
         export = frame.output.outputs[0].snapshot
         commands = export.program.commands
         union = next(i for i, c in enumerate(commands) if c.HasField("action") and c.action.HasField("union"))

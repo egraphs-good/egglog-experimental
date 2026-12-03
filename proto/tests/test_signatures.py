@@ -1,4 +1,4 @@
-"""Repeated-tail wire/CEL checks, not generic call matching or execution."""
+"""Wire and validation checks for positional callable signatures."""
 
 import json
 import unittest
@@ -28,6 +28,37 @@ def signature_program(pattern):
 
 
 class SignatureSchemaTests(unittest.TestCase):
+    def test_parameter_names_cover_fixed_inputs_in_order(self):
+        records = [
+            (ir.Constructor, {"name": "C", "inputs": [0, 1]}),
+            (ir.Function, {"name": "f", "inputs": [0, 1]}),
+            (ir.Relation, {"name": "r", "inputs": [0, 1]}),
+            (ir.UserDefinedPrimitive, {"name": "p", "inputs": [0, 1], "body": 0}),
+            (ir.Primitive, {"name": "builtin", "signature": ir.GenericSignature(
+                inputs=[0, 1], output=0, varargs=[1],
+            )}),
+        ]
+        for record, fields in records:
+            with self.subTest(record=record.__name__):
+                unnamed = record(**fields)
+                validate(unnamed)
+                validate(record(**fields, param_names=[]))
+                self.assertEqual(unnamed.to_binary(), record(**fields, param_names=[]).to_binary())
+                names = ["source", "destination"]
+                named = record(**fields, param_names=names)
+                validate(named)
+                self.assertEqual(list(record.from_binary(named.to_binary()).param_names), names)
+                self.assertEqual(json.loads(named.to_json())["paramNames"], names)
+                for invalid in [["source"], ["a", "b", "tail"], ["", "b"], ["a", "a"]]:
+                    with self.subTest(names=invalid), self.assertRaises(ValidationError):
+                        validate(record(**fields, param_names=invalid))
+
+    def test_variadic_only_primitive_has_no_nameable_inputs(self):
+        signature = ir.GenericSignature(output=0, varargs=[0])
+        validate(ir.Primitive(name="items", signature=signature))
+        with self.assertRaises(ValidationError):
+            validate(ir.Primitive(name="items", signature=signature, param_names=["item"]))
+
     def test_tail_width_and_order_survive_wire_roundtrip(self):
         for pattern in [[], [1], [1, 2], [1, 1], [1, 2, 1]]:
             with self.subTest(pattern=pattern):
