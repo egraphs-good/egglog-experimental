@@ -37,8 +37,9 @@ import "buf/validate/validate.proto";
 // loop bodies. AddRules changes membership only when executed.
 // Input Sort.eq entries establish nominal equality sorts; Node.binding entries
 // establish typed global slots, including unused entries. These are setup roots,
-// not value evaluation. Repeated slot and sort declarations with compatible
-// types coalesce; conflicting types are errors.
+// not value evaluation. Repeated slot names of the same type coalesce;
+// a conflicting slot type is an error. A nominal sort can be resupplied in a
+// later Program. Each resolved sort occurs only once per concrete arena.
 // Definitions installed on this handle may be referenced by name without
 // resending them. Node and sort indices refer to this Program's
 // arenas, not previous requests; all referenced entries must be included here.

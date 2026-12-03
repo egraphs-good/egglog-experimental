@@ -32,9 +32,10 @@ before commands, without executing their bodies, and cannot occur in `Loop`.
 `constructors`, `functions`, `relations` and `user_defined_primitives` share one
 callable namespace; their field order does not determine installation order.
 Input `Sort.eq` entries establish nominal equality sorts; `Node.binding` entries
-establish typed global slots, including unused entries. Repeated compatible
-sort and slot declarations coalesce. Primitive-sort references resolve
-against the backend catalog.
+establish typed global slots, including unused entries. Repeated slot names
+of the same type coalesce. A nominal sort can be resupplied in a later
+Program. Each concrete sort arena contains one entry per resolved sort.
+Primitive-sort references resolve against the backend catalog.
 Recursive references between definitions are resolved during linking. Commands
 say what executes and in what order; unused arena nodes do not execute.
 Declaration timing between operations can be expressed using separate Programs.
