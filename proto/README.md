@@ -32,8 +32,9 @@ before commands, without executing their bodies, and cannot occur in `Loop`.
 `constructors`, `functions`, `relations` and `user_defined_primitives` share one
 callable namespace; their field order does not determine installation order.
 Input `Sort.eq` entries establish nominal equality sorts; `Node.binding` entries
-establish typed global slots, including unused entries. Compatible names
-coalesce. Primitive-sort references resolve against the backend catalog.
+establish typed global slots, including unused entries. Repeated compatible
+sort and slot declarations coalesce. Primitive-sort references resolve
+against the backend catalog.
 Recursive references between definitions are resolved during linking. Commands
 say what executes and in what order; unused arena nodes do not execute.
 Declaration timing between operations can be expressed using separate Programs.
@@ -50,7 +51,8 @@ list covers fixed inputs and leaves the repeated part of a variadic
 signature unnamed. Calls stay positional. Frontends can use the names to
 offer keyword arguments or generate signatures. Keyword and default
 resolution happens before a call is encoded. Parameter names do not affect
-definition identity or call compatibility.
+definition identity or call compatibility. Freeze retains the parameter
+names from the first accepted declaration, including an empty list.
 
 A frontend can explicitly choose an Egglog declaration name. That exact name
 identifies the declaration.
@@ -176,10 +178,15 @@ arenas. Full checking can also depend on host semantics and declarations.
 `Freeze` returns `EGraphSnapshot{options,program}`. The Program includes
 installed user declarations and nominal sorts, current named rulesets as
 `AddRules` commands, and actions reconstructing the logical graph. Scoped
-locals name class representatives. Fresh allocates classes with no grounded
-representative, including unreferenced empty classes. A constructor row can
-refer to an already allocated class and then be unioned with its designated
-output, even when the resulting e-graph is cyclic. Function rows use Set.
+locals name class representatives. Use `Action.fresh` for a class without a
+grounded representative, including an unreferenced empty class. When a row
+can produce a representative without a forward dependency, the producer can
+bind it with `Action.let` or union it with a freshly allocated class. The
+worked example uses a fresh anchor for each class to demonstrate the latter
+strategy. Choose distinct local names within the reconstruction. A constructor
+row can refer to an already allocated class and then be unioned with its
+designated output even when the resulting e-graph is cyclic. Function rows
+use Set.
 Costs and subsumption are restored after insertion. Global slots remain
 declared even when unset. Backend-only sorts, private witnesses and registration
 caches do not appear as user state.
@@ -210,7 +217,8 @@ Source producer and renderer, and higher-level Python and Rust APIs. The
 service manages graph handles independently of the transport. Clone and Destroy support frontend push/pop by retaining or discarding a
 handle. The text frontend submits the Programs on each side of a push or
 pop separately, so declarations between the boundaries are installed on the
-selected handle. Host
+selected handle. A scope inside one Program could not reproduce that timing
+because all declarations are installed before its first command. Host
 and transport failures surface separately from the terminal Error frames for
 submitted commands.
 
@@ -222,8 +230,9 @@ graph navigation and separately versioned packages are outside this revision.
 [Three-frontend conformance](conformance/README.md) uses integrations built
 against this schema. The matching native prototype executes and replays
 normal-mode Freeze, including snapshots containing fresh allocation. Freeze
-in proof mode returns an unsupported error pending core support for scoped
-actions and private witnesses in encoded execution. Exporting proof results
+returns `RUNTIME_FAILURE` in the term-encoding, proof and proof-testing
+modes. Restoration in those modes requires native support for scoped actions
+and private witnesses. Exporting proof results
 with rules relies on a native core API that exposes the exact normalized
 rule used for each justification. That API was exercised with a local core
 patch.

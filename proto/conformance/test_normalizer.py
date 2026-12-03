@@ -163,6 +163,17 @@ class OrderingTests(unittest.TestCase):
         self.assertEqual(normalized.commands[0].extract.roots, original_ids * 2)
         self.assertEqual(normalize(normalized), normalized)
 
+        # The structural comparator keeps the sort annotation in the key,
+        # even before a receiver checks whether a value matches that sort.
+        differently_typed = Program()
+        differently_typed.CopyFrom(shared)
+        differently_typed.nodes.add().CopyFrom(shared.nodes[0])
+        differently_typed.nodes[-1].sort_id = 1
+        differently_typed.commands[0].extract.roots.append(len(shared.nodes))
+        result = normalize(differently_typed)
+        self.assertEqual(len(result.nodes), len(shared.nodes) + 1)
+        self.assertNotEqual(result.commands[0].extract.roots[0], result.commands[0].extract.roots[-1])
+
     def test_float_bits_are_exact(self):
         program = Program()
         program.sorts.add().primitive.name = "f64"

@@ -139,6 +139,10 @@ program {
 
 ### freeze.response-00
 
+The prototype allocates a fresh anchor for every class, including the
+grounded classes in this snapshot. It then inserts rows and unifies their
+results with those anchors.
+
 ```textproto
 output {
   outputs {

@@ -37,7 +37,8 @@ import "buf/validate/validate.proto";
 // loop bodies. AddRules changes membership only when executed.
 // Input Sort.eq entries establish nominal equality sorts; Node.binding entries
 // establish typed global slots, including unused entries. These are setup roots,
-// not value evaluation. Compatible names coalesce; conflicting sorts are errors.
+// not value evaluation. Repeated slot and sort declarations with compatible
+// types coalesce; conflicting types are errors.
 // Definitions installed on this handle may be referenced by name without
 // resending them. Node and sort indices refer to this Program's
 // arenas, not previous requests; all referenced entries must be included here.
@@ -704,8 +705,11 @@ message SetCost {
 // param_names supplies optional display names for fixed positional inputs.
 // An empty list supplies no names. Nonempty lists name every fixed input in
 // order. Names do not bind variables or change call matching, execution,
-// semantic identity, or conformance comparisons. On compatible redeclaration,
-// retain the first accepted declaration's list, including an empty list.
+// semantic identity, or conformance comparisons. Retain the list on the
+// first accepted declaration, including an empty list. For compatible
+// duplicates in the same batch, use the first record in the declaration's
+// repeated field, independently of dependency order. Later compatible
+// declarations do not replace the retained list.
 // Table naming is a reflective String selector, distinct from the callable key.
 // Absence is a soft default of that key. Explicit public aliases take priority
 // over soft defaults; public_alias=key differs from absence, while
@@ -1235,8 +1239,8 @@ enum Extractor {
 // Return EGraphSnapshot with the handle's logical options and this Program.
 // Do not export resource settings such as threads. See EGraphSnapshot for
 // fresh-handle restoration with compatible C and host capabilities. Definition
-// installation follows Program's normal rules; scheduler/seminaive history
-// is not resumed.
+// installation follows Program's normal rules; export the retained declaration
+// metadata, including param_names. Do not resume scheduler/seminaive history.
 //
 // Emit one AddRules per persistent named selection, with its active members
 // in order, including empty selections. Then emit reconstruction actions and
@@ -1245,10 +1249,16 @@ enum Extractor {
 // Allocate a distinct scoped class reference for each class that cannot obtain
 // a representative from emitted rows without a forward dependency. Use a
 // typed Action.fresh for ungrounded and empty classes, including unreachable
-// ones. A grounded representative may use Action.let. Shared class references
-// are typed locals, so recursive class relationships never require expression
-// cycles. To restore a constructor row, evaluate its Call over those references
-// and union its result with its recorded output class when needed. Neither
+// ones. If an emitted row can produce a grounded representative without a
+// forward dependency, bind it with Action.let or allocate a fresh anchor and
+// union the row with it. Binding a grounded representative avoids an extra
+// allocation and union. Choose non-conflicting lexical names within the
+// reconstruction command list. Generated spellings such as __snapshot_class_0
+// are ordinary locals and have no meaning outside that binder. Shared class
+// references are typed locals, so recursive class relationships never require
+// expression cycles. To restore a constructor row, evaluate its Call over
+// those references and union its result with its recorded output class when
+// needed. Neither
 // fresh nor let adds a visible user table declaration or global slot. Proof
 // implementations may use private witnesses with distinct identities; these
 // are never user rows and do not restore original derivations.
@@ -1270,8 +1280,8 @@ enum Extractor {
 // If any required state/definition/value cannot be represented,
 // Freeze fails with RUNTIME_FAILURE instead of returning a partial export.
 // The current native prototype also returns RUNTIME_FAILURE for Freeze in
-// encoded execution modes. Restoration there requires native support for
-// scoped allocation with private witnesses.
+// term-encoding, proof and proof-testing modes. Restoration there requires
+// native support for scoped allocation with private witnesses.
 // Export completeness, canonical keys and reference preservation are normative
 // obligations, not established by Program's local CEL checks.
 message Freeze {}
@@ -1778,9 +1788,10 @@ message ProofResult {
   // Directed, normalized rules actually used in this proof, interned within
   // this result. They reference the enclosing RunProgramOutput arenas. A
   // bidirectional rewrite contributes its used directions separately. A
-  // generated native rule need not have an authored counterpart. The producer
-  // needs the exact normalized rule used by the native checker. A rule-name
-  // string or the authored body alone cannot establish this correspondence.
+  // generated native rule need not have an authored counterpart. The native
+  // exporter requires a core API that exposes the exact normalized rule used
+  // by the checker. A rule-name string or the authored body alone cannot
+  // establish this correspondence.
   repeated Rule rules = 4;
 }
 
