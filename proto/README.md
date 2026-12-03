@@ -52,8 +52,8 @@ list covers fixed inputs and leaves the repeated part of a variadic
 signature unnamed. Calls stay positional. Frontends can use the names to
 offer keyword arguments or generate signatures. Keyword and default
 resolution happens before a call is encoded. Parameter names do not affect
-definition identity or call compatibility. Freeze retains the parameter
-names from the first accepted declaration, including an empty list.
+definition identity or call compatibility. The handle retains the first
+accepted list, including an empty one. Freeze exports that list.
 
 A frontend can explicitly choose an Egglog declaration name. That exact name
 identifies the declaration.
@@ -183,10 +183,11 @@ locals name class representatives. Use `Action.fresh` for a class without a
 grounded representative, including an unreferenced empty class. When a row
 can produce a representative without a forward dependency, the producer can
 bind it with `Action.let` or union it with a freshly allocated class. The
-worked example uses a fresh anchor for each class to demonstrate the latter
-strategy. Choose distinct local names within the reconstruction. A constructor
-row can refer to an already allocated class and then be unioned with its
-designated output even when the resulting e-graph is cyclic. Function rows
+prototype allocates all class anchors before restoring rows. Every row can
+then refer to its input and output classes without selecting representatives
+or sorting rows by class dependencies. Choose distinct local names within
+the reconstruction. A constructor row can be unioned with its designated
+output even when the resulting e-graph is cyclic. Function rows
 use Set.
 Costs and subsumption are restored after insertion. Global slots remain
 declared even when unset. Backend-only sorts, private witnesses and registration
