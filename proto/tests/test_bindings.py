@@ -40,7 +40,7 @@ class SemanticHeaderTests(unittest.TestCase):
     def test_equality_and_global_setup_roots_need_no_declaration(self):
         program = ir.Program(
             sorts=[ir.Sort(kind=Oneof("eq", "Math"), doc="A nominal type")],
-            nodes=[ir.Node(kind=Oneof("binding", name)) for name in ("", "x", "λ")],
+            nodes=[ir.Node(sort_id=0, kind=Oneof("binding", name)) for name in ("", "x", "λ")],
         )
         validate(program)
         self.assertFalse(program.commands)
@@ -64,7 +64,7 @@ class SemanticHeaderTests(unittest.TestCase):
             with self.subTest(collection=collection):
                 program = ir.Program(
                     sorts=[ir.Sort(kind=Oneof("eq", "E"))],
-                    nodes=[ir.Node(kind=Oneof("eq", ir.Eq()))],
+                    nodes=[ir.Node(sort_id=0, kind=Oneof("var", "_0"))],
                     **{collection: [declaration, declaration]},
                 )
                 validate(program)
@@ -85,8 +85,8 @@ class SemanticHeaderTests(unittest.TestCase):
                         validate(program)
 
     def test_global_lookup_and_lexical_variable_are_distinct(self):
-        local = ir.Node(kind=Oneof("var", "x"))
-        global_ = ir.Node(kind=Oneof("binding", "x"))
+        local = ir.Node(sort_id=0, kind=Oneof("var", "x"))
+        global_ = ir.Node(sort_id=0, kind=Oneof("binding", "x"))
         for node in (local, global_):
             validate(node)
             self.assertEqual(ir.Node.from_binary(node.to_binary()), node)
@@ -95,8 +95,8 @@ class SemanticHeaderTests(unittest.TestCase):
 
     def test_let_addresses_only_binding_nodes_and_requires_both_indices(self):
         nodes = [
-            ir.Node(kind=Oneof("binding", "x")),
-            ir.Node(kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 10)))),
+            ir.Node(sort_id=0, kind=Oneof("binding", "x")),
+            ir.Node(sort_id=0, kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 10)))),
         ]
         for binding, value, accepted in [(0, 1, True), (1, 0, False), (2, 1, False),
                                           (0, 2, False), (None, 1, False), (0, None, False)]:

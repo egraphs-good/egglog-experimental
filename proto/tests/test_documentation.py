@@ -42,9 +42,19 @@ class DocumentationSchemaTests(unittest.TestCase):
             # ProtoJSON null uses ordinary unset semantics, not explicit empty.
             self.assertFalse(record_type.from_json('{"doc":null}').has_field("doc"))
 
-    def test_unrelated_rule_documentation_keeps_implicit_string_shape(self):
-        self.assertEqual(ir.Rule().doc, "")
-        self.assertEqual(ir.Rule(doc="").to_binary(), ir.Rule().to_binary())
+    def test_rule_documentation_is_optional_and_nonempty_when_present(self):
+        rule = ir.Rule(
+            kind=Oneof("rule", ir.RuleBody()),
+            eval_mode=ir.RuleEvalMode.SEMINAIVE,
+        )
+        validate(rule)
+        self.assertFalse(rule.has_field("doc"))
+        rule.doc = "Example"
+        validate(rule)
+        self.assertEqual(ir.Rule.from_binary(rule.to_binary()).doc, "Example")
+        rule.doc = ""
+        with self.assertRaises(ValidationError):
+            validate(rule)
 
     def test_sort_documentation_belongs_to_equality_definitions(self):
         for kind in (

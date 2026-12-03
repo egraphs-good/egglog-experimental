@@ -9,9 +9,8 @@ import "buf/validate/validate.proto";
 // identify the API, not raw protobuf bytes. Validation rules and normative
 // comments in this file define the contract.
 // Every arena index must name an entry in its enclosing arena-owning message.
-// CEL checks direct node/sort edges; remaining references, including command
-// and output roots, are normative verifier obligations.
-// A fact is a node index; equality `(= a b)` names an `Eq` of a and b.
+// CEL checks local reference bounds. Receivers also validate ordering, scope,
+// typing and nested command references as specified below.
 // Unknown enum values are errors; Rust consumers must check raw enum values.
 // Producers expand datatype/default-argument/include syntax before this boundary.
 
@@ -27,14 +26,15 @@ import "buf/validate/validate.proto";
 // where required during preparation. Requested Check query planning, including
 // its groundedness failures, occurs during execution; generated helper/rule
 // validation remains preparation.
-// Sorts are acyclic; expression cycles must pass through an `Eq` node.
+// Sorts are acyclic. Expression children must precede their parent in the node
+// arena, including children of deferred code and structured values. Receivers
+// check this in one pass over the arena, including unused nodes.
 // Declarations form one batch for the whole Program. Install them before any
 // command, order-independently and without executing their bodies. Resolving
 // declaration dependencies is not loop execution: loop bodies contain only
-// commands and never repeat declaration installation. Ruleset bindings are also
-// setup: install complete replacements before commands, retaining omitted names.
-// Prepare all rule values before execution, including literals in zero-iteration
-// loop bodies. Native installation failures need not roll back completed setup.
+// commands and never repeat declaration installation. Prepare all rule values
+// before execution, including AddRules definitions and literals in zero-iteration
+// loop bodies. AddRules changes membership only when executed.
 // Input Sort.eq entries establish nominal equality sorts; Node.binding entries
 // establish typed global slots, including unused entries. These are setup roots,
 // not value evaluation. Compatible names coalesce; conflicting sorts are errors.
@@ -43,13 +43,8 @@ import "buf/validate/validate.proto";
 // arenas, not previous requests; all referenced entries must be included here.
 // Execute only commands, in order, and the expressions they demand. Unused
 // arena entries are not executed; arena membership is not an execution root.
-// Direct Actions and Let initializers in one command list share an Eq identity
-// scope, even across intervening non-Action commands. Program.commands is one
-// such list. Each loop-body iteration starts an independent scope; nested lists
-// never inherit the outer mapping, which resumes after they return. Rule
-// firings and other commands' evaluated inputs have their own scopes as in Eq.
-// Fail is transparent to these scopes: a wrapped direct Action or Let belongs
-// to its enclosing command list, and the wrapper adds no Eq identity scope.
+// Direct actions may introduce lexical locals, as described on Action. Slots
+// established by Node.binding are separate from those locals.
 // Sort.var is legal only in BuiltinCatalog signatures. Node sorts, lambda
 // parameter sorts, cost sorts and concrete declaration signatures must be
 // recursively closed. CEL rejects direct variable roots; closure is normative.
@@ -74,7 +69,6 @@ message Program {
       "(has(n.apply) ? [n.apply.function] + n.apply.args : "
       "has(n.call) ? n.call.args : "
       "has(n.get_cost) ? n.get_cost.args : "
-      "has(n.eq) ? n.eq.members : "
       "has(n.primitive_value) ? [n.primitive_value].map(v, "
       "has(v.lambda) ? v.lambda.captures + [v.lambda.body] : "
       "has(v.partial_call) ? v.partial_call.args : "
@@ -126,43 +120,70 @@ message Program {
       "i < uint(size(this.sorts)) && !has(this.sorts[int(i)].var)))))"
   };
   option (buf.validate.message).cel = {
-    id: "program.empty_eq_sort"
-    message: "an empty equality group requires an equality sort"
-    expression:
-      "this.nodes.all(n, !has(n.eq) || size(n.eq.members) > 0 || "
-      "(n.sort_id < uint(size(this.sorts)) && has(this.sorts[int(n.sort_id)].eq)))"
-  };
-  option (buf.validate.message).cel = {
     id: "program.constructor_cost_in_range"
     message: "declared constructor costs must index nodes"
     expression: "this.constructors.all(d, !has(d.cost) || d.cost < uint(size(this.nodes)))"
   };
   option (buf.validate.message).cel = {
-    id: "program.unique_ruleset_names"
-    message: "ruleset binding names must be unique within a Program"
-    expression: "this.rulesets.all(b, this.rulesets.filter(other, other.name == b.name).size() == 1)"
+    id: "program.deferred_roots"
+    message: "function merge and computed primitive bodies must index nodes"
+    expression:
+      "this.functions.all(d, !has(d.merge) || d.merge < uint(size(this.nodes))) && "
+      "this.user_defined_primitives.all(d, d.body < uint(size(this.nodes)))"
   };
-  // Bound and top-level literal rule roots only; nested command bounds, binding,
-  // typing, effects and occurrence matching remain normative.
+  option (buf.validate.message).cel = {
+    id: "program.command_roots"
+    message: "top-level command roots must index nodes"
+    expression:
+      "this.commands.all(c, (!has(c.action) || "
+      "[c.action].all(a, (has(a.term) ? [a.term]"
+      " : has(a.set)"
+      " ? a.set.target.args + [a.set.value]"
+      " : has(a.delete) ? a.delete.args"
+      " : has(a.subsume) ? a.subsume.args"
+      " : has(a.set_cost)"
+      " ? a.set_cost.target.args + [a.set_cost.cost]"
+      " : has(a.union)"
+      " ? [a.union.lhs, a.union.rhs]"
+      " : has(a.let) ? [a.let.value] : [])"
+      ".all(i, i < uint(size(this.nodes)))"
+      " && (!has(a.union) || [this.nodes[int(a.union.lhs)].sort_id].all(sort, sort == this.nodes[int(a.union.rhs)].sort_id"
+      " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
+      " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq))))) && "
+      "(!has(c.check) || c.check.facts.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))) && "
+      "(!has(c.prove) || c.prove.facts.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))) && "
+      "(!has(c.loop) || c.loop.until.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))) && "
+      "(!has(c.extract) || c.extract.roots.all(i, i < uint(size(this.nodes)))))"
+  };
   option (buf.validate.message).cel = {
     id: "program.rule_node_refs_in_range"
     message: "rule query, actions and rewrite roots must index nodes"
     expression:
-      "([this.rulesets.map(b, b.value)] + "
-      "this.commands.filter(c, has(c.run)).map(c, "
-      "c.run.rulesets.filter(s, has(s.ruleset)).map(s, s.ruleset)))"
-      ".all(sets, sets.all(rs, rs.rules.all(r, "
-      "(has(r.rule) ? r.rule.query : "
-      "has(r.rewrite) ? [r.rewrite.lhs, r.rewrite.rhs] + r.rewrite.conditions : "
-      "has(r.birewrite) ? [r.birewrite.lhs, r.birewrite.rhs] + r.birewrite.conditions : [])"
-      ".all(i, i < uint(size(this.nodes))) && "
-      "(!has(r.rule) || r.rule.actions.all(a, "
-      "(has(a.term) ? [a.term] : "
-      "has(a.set) ? a.set.target.args + [a.set.value] : "
-      "has(a.delete) ? a.delete.args : "
-      "has(a.subsume) ? a.subsume.args : "
-      "has(a.set_cost) ? a.set_cost.target.args + [a.set_cost.cost] : [])"
-      ".all(i, i < uint(size(this.nodes))))))))"
+      "this.commands.map(c, "
+      "has(c.add_rules) ? [c.add_rules.rules] : "
+      "has(c.run) ? c.run.rulesets.filter(rs, has(rs.ruleset)).map(rs, rs.ruleset.rules) : [])"
+      ".all(groups, groups.all(rules, rules.all(r, "
+      "(!has(r.rule) || (r.rule.query.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs])"
+      ".all(i, i < uint(size(this.nodes))))"
+      " && r.rule.actions.all(a, (has(a.term) ? [a.term]"
+      " : has(a.set)"
+      " ? a.set.target.args + [a.set.value]"
+      " : has(a.delete) ? a.delete.args"
+      " : has(a.subsume) ? a.subsume.args"
+      " : has(a.set_cost)"
+      " ? a.set_cost.target.args + [a.set_cost.cost]"
+      " : has(a.union)"
+      " ? [a.union.lhs, a.union.rhs]"
+      " : has(a.let) ? [a.let.value] : [])"
+      ".all(i, i < uint(size(this.nodes)))"
+      " && (!has(a.union) || [this.nodes[int(a.union.lhs)].sort_id].all(sort, sort == this.nodes[int(a.union.rhs)].sort_id"
+      " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
+      " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq))))))"
+      " && (!has(r.rewrite) || ([r.rewrite.lhs, r.rewrite.rhs].all(i, i < uint(size(this.nodes))) && "
+      "r.rewrite.conditions.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))))"
+      " && (!has(r.birewrite) || ([r.birewrite.lhs, r.birewrite.rhs].all(i, i < uint(size(this.nodes))) && "
+      "r.birewrite.conditions.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes)))))))"
+      "))"
   };
   // Reject relation children with matching argument sort IDs and Unit result.
   // Structural-sort equivalence and complete declared/ambient resolution
@@ -175,7 +196,6 @@ message Program {
       "(has(n.apply) ? [n.apply.function] + n.apply.args : "
       "has(n.call) ? n.call.args : "
       "has(n.get_cost) ? n.get_cost.args : "
-      "has(n.eq) ? n.eq.members : "
       "has(n.primitive_value) ? [n.primitive_value].map(v, "
       "has(v.lambda) ? v.lambda.captures + [v.lambda.body] : "
       "has(v.partial_call) ? v.partial_call.args : "
@@ -202,7 +222,6 @@ message Program {
   // retaining results within one Action command execution (including actions
   // in loops) or one rule firing's ordered actions. Start a fresh ordinary memo for
   // each such execution. Query patterns do not use this evaluation memo.
-  // `Eq` locations have separate identity scopes; see `Eq`.
   repeated Node nodes = 2;
 
   // Sort arena. Every equality entry establishes its nominal sort at setup.
@@ -216,11 +235,8 @@ message Program {
 
   repeated Command commands = 5;
 
-  // Complete persistent binding replacements, with unique names in this batch.
-  // Empty values clear membership; omission leaves a binding unchanged.
-  // Publish bindings together after successful setup installation. Native
-  // effects completed before a setup failure remain.
-  repeated RulesetBinding rulesets = 7;
+  reserved 7;
+  reserved "rulesets";
 }
 
 // ---------------------------------------------------------------------------
@@ -274,7 +290,7 @@ message FuncSort {
 }
 
 // ---------------------------------------------------------------------------
-// EXPRESSIONS — the node arena, `Eq`, and the other `Node.kind` payloads.
+// EXPRESSIONS — the node arena and typed syntax.
 // ---------------------------------------------------------------------------
 
 // Typed syntax. The producer supplies the resolved sort; the verifier checks
@@ -286,7 +302,7 @@ message FuncSort {
 // Rule actions, rewrite RHSs, top-level actions, and operations' evaluated inputs
 // use the action context.
 // - Queries share one binder across all facts. Rule actions and rewrite RHSs may
-//  use that binder; top-level evaluated inputs have no free variables.
+//  use that binder. Evaluated command inputs may read preceding action locals.
 //  Every variable must belong to its use's binder.
 // - Binding nodes name global slots, independent of lexical binders. Their
 //  resolved sorts must agree across the input and installed state. Direct reads
@@ -296,9 +312,9 @@ message FuncSort {
 // - Function merges, primitives and lambda bodies use only their own binders
 //  (see those messages). Their bodies and transitive callees must be legal in
 //  each execution context. Hosts publish ambient primitive capabilities;
-//  receivers check them. An evaluated Eq can write even in an expression body.
+//  receivers check them.
 // - Inert values (declared costs and extracted data) must be finite and contain
-//  no variable or binding reads, get_cost reads or Eq. Saved code retains its binders;
+//  no variable or binding reads, or get_cost reads. Saved code retains its binders;
 //  these restrictions apply at each use, not to the entire arena.
 //
 // Scalar values are inert. Child-bearing values follow the surrounding
@@ -306,14 +322,16 @@ message FuncSort {
 // relax groundedness. Calls and host value materialization must obey their
 // enclosing execution context's capabilities, including query-mode restrictions.
 //
-// Call/get_cost arguments, Apply's function/arguments, Eq members and
+// Call/get_cost arguments, Apply's function/arguments, and
 // PrimitiveValue children inherit the surrounding context and binder. Each is
 // a value position; row positions never propagate to children. A lambda body
 // starts its own code context and binder, also in a value position. See Call
 // for relation rows.
 // CEL does not propagate these contexts or check binding and effects.
 message Node {
-  uint32 sort_id = 1; // index into the enclosing `sorts`
+  optional uint32 sort_id = 1 [(buf.validate.field).required = true]; // index into the enclosing sorts
+  reserved 7;
+  reserved "eq";
 
   oneof kind {
     option (buf.validate.oneof).required = true;
@@ -332,9 +350,6 @@ message Node {
     Call call = 4;
     Apply apply = 10;
 
-    // An explicit identity-bearing class/equality group. See `Eq`.
-    Eq eq = 7;
-
     // Read a Constructor row's explicitly assigned per-row cost, yielding C.
     // The target addresses the row without evaluating/inserting the constructor.
     // Functions, Relations and primitives are invalid targets. No declared-cost
@@ -350,55 +365,24 @@ message Node {
   }
 }
 
-// A common-value group identified by its node index and typed by sort_id.
-// It yields the common value rather than a Boolean comparison result.
-// An empty action group creates a fresh e-class.
-// A constructor Call member is a stored extraction alternative; a function Call
-// is a lookup whose result participates in the equality, never an alternative.
-// A PrimitiveValue member contributes its exact concrete value. Exports recreate
-// function rows with Set, including Unit outputs, rather than Call members.
-// Relation rows use bare Calls and cannot be Eq members.
-//
-// Context propagates through nested expressions, including call arguments:
-// - In queries, members constrain one common value without mutation. Nonempty
-//  groups may have primitive sorts; empty groups are invalid.
-// - In actions, merge the members' classes and yield that class. The sort must
-//  be an equality sort; primitive-sort writes require directional Set instead.
-//  An empty Eq allocates a fresh class without a temporary constructor row.
-//
-// Top-level nodes run only when a command demands them. Nesting never permits
-// reordering around reads, effects or row conflicts. Extracted data forbids
-// equality groups; deferred code follows Node's execution-context rules.
-//
-// During one rule firing, an Eq location identifies one class across the
-// entire ordered action list. Direct Actions and Let initializers in a command
-// list share one unit as specified on Program; each loop iteration uses a fresh unit.
-// Each primitive/lambda invocation starts a fresh unit. All evaluated inputs
-// of another command share one independent unit for that command execution.
-// On first action use, establish the class identity before evaluating members;
-// references and backedges reuse it without reevaluating those members. Later
-// units may allocate fresh classes. Retained mappings follow canonical class
-// identity through intervening unions, rebuilds and Runs. Queries, including
-// Check and loop-until facts, neither read nor populate this evaluation mapping;
-// they remain nonallocating constraints.
-// This identity rule does not memoize ordinary calls.
-//
-// Canonicalization may identify distinct locations: a row belongs to exactly
-// one class, so groups sharing a member denote the same class afterwards.
-// Distinct empty Unions initially allocate distinct classes. A row's identity
-// is its callable and canonical arguments, not its Call node index; duplicate
-// Call nodes cannot be subsumed independently.
-//
-// Every expression cycle must pass through Eq. Removing its outgoing edges
-// must leave an acyclic graph of Call/get_cost arguments, Apply's function and
-// arguments, and every PrimitiveValue child, including custom args and lambda
-// bodies/captures. Eq members retain their inherited use context and bounds.
-// Self-reaching calls without an Eq boundary are invalid. CEL does not check
-// cycles; consumers must track visited nodes when traversing the graph.
-// Producers must append Eq nodes positionally, never hash-cons or deduplicate
-// them: equal-looking locations may denote distinct classes.
-message Eq {
-  repeated uint32 members = 1 [packed = true]; // index into the enclosing `nodes`
+// Two ordered operands of the same resolved sort. Equality facts test a
+// common value, including primitive values. Action.union requires an equality
+// sort and mutates the graph instead.
+message Equality {
+  optional uint32 lhs = 1 [(buf.validate.field).required = true];
+  optional uint32 rhs = 2 [(buf.validate.field).required = true];
+}
+
+// One authored occurrence in a conjunctive query. Preserve order and repeats
+// even when operands share nodes. A bare expression is a query pattern, such as
+// a relation row. Both operands of eq are value positions.
+message Fact {
+  oneof kind {
+    option (buf.validate.oneof).required = true;
+
+    uint32 expr = 1;
+    Equality eq = 2;
+  }
 }
 
 // A callable name and positional arguments. The enclosing field determines
@@ -416,7 +400,7 @@ message Eq {
 // For Node.call, the enclosing node's sort matches the result; relation calls
 // use Unit. Relation calls are restricted to row positions: a query fact,
 // `Action.term`, or `Action.delete`. They cannot be value
-// arguments, `Set.value`, `Eq` members, lambda captures/results, or deferred
+// arguments, `Set.value`, equality operands, lambda captures/results, or deferred
 // code. This restriction covers installed, ambient and locally declared names.
 // A relation row is the bare `Call` node itself.
 message Call {
@@ -599,17 +583,22 @@ message Unit {}
 // Execute action lists in order; each Set uses the function's conflict policy
 // if that write conflicts. Rule matches and rebuilds have no global order here.
 // Ordinary memos reset for each Action command execution, including inside loops.
-// Writes commit in command order; Eq has its own separate identity lifetime.
+// Writes commit in command order. Bindings introduced by fresh and let are
+// immutable lexical locals, referenced by Node.var with the bound sort. They
+// become visible only after the action succeeds and cannot shadow other locals
+// or query variables in the same binder. A firing gets a fresh local binder;
+// a command list gets a fresh binder per execution, including each loop
+// iteration. A nested command list has its own binder and does not inherit
+// locals. Fail does not introduce a binder. Command.let may copy a local into
+// a global slot. Queries and saved code do not capture command-list locals.
 message Action {
   oneof kind {
     option (buf.validate.oneof).required = true;
 
-    // Evaluate/materialize this expression, insert a relation row, or — when
-    // it names an `Eq` node — merge the group's members.
+    // Evaluate this expression or insert the addressed relation row.
     uint32 term = 1; // index into the enclosing `nodes`
 
-    // Write a function row. Directional, unlike the symmetric `Eq`, and so
-    // NOT subsumable into one: it chooses which row is written.
+    // Write a function row at the addressed key.
     Set set = 2;
 
     // Delete a Constructor, Function or Relation row without constructing it.
@@ -621,7 +610,26 @@ message Action {
     Call subsume = 7;
     string panic = 4;
     SetCost set_cost = 5;
+
+    // Evaluate lhs then rhs and merge their classes. Yields no value.
+    Equality union = 8;
+    Fresh fresh = 9;
+    ActionLet let = 10;
   }
+}
+
+// Allocate one distinct empty class of the given nominal equality sort and
+// bind it to a local. No user declaration or visible row is created. Class
+// identity and rows referencing it outlive the lexical binding.
+message Fresh {
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  optional uint32 sort_id = 2 [(buf.validate.field).required = true]; // index into sorts
+}
+
+// Evaluate once and bind the result to a local. This does not create a global.
+message ActionLet {
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  optional uint32 value = 2 [(buf.validate.field).required = true]; // index into nodes
 }
 
 // Write a function row at this action's position, applying its merge on
@@ -667,10 +675,8 @@ message SetCost {
 // and primitive sorts are resolved by canonical name against GetBuiltins;
 // their descriptors are not input declarations.
 // Compare referenced expression subgraphs structurally, not request-local
-// indices. Provenance and documentation do not participate
-// in semantic identity.
-// Comparison must preserve Eq sharing/identity topology; ordinary syntax
-// sharing may differ. One empty Eq reused twice is not two fresh Unions.
+// indices. Documentation does not participate in semantic identity. Preserve
+// sharing where it controls first-demand evaluation.
 // Callable names are unique across Constructor, Function, Relation and
 // UserDefinedPrimitive, including ambient builtin primitives. Equality sorts
 // and primitive sorts occupy distinct nominal namespaces, selected by Sort's
@@ -747,8 +753,7 @@ message Relation {
 
 // A concrete program-defined computed function, distinct from Primitive.
 // Its body and transitive callees must be legal at every use, using
-// backend-published ambient capabilities checked by the receiver. Eq may
-// write even in an expression-only body. No effect-inference algorithm or
+// backend-published ambient capabilities checked by the receiver. No effect-inference algorithm or
 // fallback for recursive definitions is prescribed.
 message UserDefinedPrimitive {
   string name = 1 [(buf.validate.field).string.min_len = 1];
@@ -836,9 +841,9 @@ message GenericSignature {
 
 // An immutable rule/rewrite value. Content identity includes its resolved typed
 // body, ordered query/actions, options and represented graph sharing; arena IDs,
-// labels, documentation and provenance do not identify it. Intern content on the
-// handle independently of collection names, retaining its compiled state and
-// cursors through replacement, omission and readdition. Old effects remain.
+// labels and documentation do not identify it. Intern content on the handle
+// independently of collection names, retaining the compiled state and cursors
+// when the same rule is selected through different names or inline collections.
 message Rule {
   oneof kind {
     option (buf.validate.oneof).required = true;
@@ -861,12 +866,13 @@ message Rule {
   bool include_subsumed = 7;
 
   // Documentation does not establish rule identity.
-  string doc = 9;
+  optional string doc = 9 [(buf.validate.field).string.min_len = 1];
 }
 
 // A stored query and ordered action list.
 message RuleBody {
-  repeated uint32 query = 2 [packed = true]; // index into the enclosing `nodes`
+  reserved 2;
+  repeated Fact query = 4;
   repeated Action actions = 3;
 }
 
@@ -894,7 +900,8 @@ enum RuleEvalMode {
 message Rewrite {
   uint32 lhs = 2; // index into the enclosing `nodes`
   uint32 rhs = 3; // index into the enclosing `nodes`
-  repeated uint32 conditions = 4 [packed = true]; // index into the enclosing `nodes`
+  reserved 4;
+  repeated Fact conditions = 6;
   // Requires lhs to address a Constructor row. Functions and Relations cannot
   // be subsumed; the constructor's per-row cost is retained.
   bool subsume = 5;
@@ -906,7 +913,8 @@ message Rewrite {
 message BiRewrite {
   uint32 lhs = 2; // index into the enclosing `nodes`
   uint32 rhs = 3; // index into the enclosing `nodes`
-  repeated uint32 conditions = 4 [packed = true]; // index into the enclosing `nodes`
+  reserved 4;
+  repeated Fact conditions = 6;
 }
 
 // An immutable ordered collection of inline rule values; no rule arena or
@@ -915,16 +923,19 @@ message Ruleset {
   repeated Rule rules = 1;
 }
 
-// Program setup, never an executable command. The empty name is the default
-// group. Resupplying the same value is harmless; an empty value clears it.
-// Membership is captured in value, not a live dependency on other bindings.
-message RulesetBinding {
+// Append rules to the named set at this command's position. Empty name is
+// the default set. Preserve first-registration order. Re-adding the same
+// structural rule to the same set is a no-op; labels do not identify rules.
+// A new member starts with its existing rule execution state if already
+// registered via another selection, or fresh state if never registered.
+// An empty addition can establish an empty named set.
+message AddRules {
   string name = 1;
-  Ruleset value = 2 [(buf.validate.field).required = true];
+  repeated Rule rules = 2;
 }
 
-// A literal captures its members; a name resolves the persistent post-setup
-// binding throughout this Program. Unknown names select an empty collection.
+// A literal captures its members. A name resolves membership at the point of
+// execution. Unknown names select an empty collection.
 message RulesetSelection {
   oneof kind {
     option (buf.validate.oneof).required = true;
@@ -938,9 +949,15 @@ message RulesetSelection {
 // COMMANDS — the `Command.kind` arms after `action`, in arm order.
 // ---------------------------------------------------------------------------
 
-// One command, at top level or in a loop body: every command may appear in
-// `Loop`. Declarations and ruleset bindings are installed at Program scope.
+// One command. AddRules is valid only directly in Program.commands. Other
+// commands may appear in Loop, subject to their execution requirements.
 message Command {
+  option (buf.validate.message).cel = {
+    id: "command.no_wrapped_add_rules"
+    message: "AddRules must be a direct Program command"
+    expression: "!has(this.fail) || !has(this.fail.add_rules)"
+  };
+
   oneof kind {
     option (buf.validate.oneof).required = true;
 
@@ -970,7 +987,7 @@ message Command {
     // maintenance/invariant checks retain their native boundaries.
     // This is not rollback and does not catch process panics. Nested wrappers
     // retain their distinct expectations and output suppression.
-    // Adds no binder, command list, Eq identity scope, or loop iteration.
+    // Adds no binder, command list, or loop iteration.
     Command fail = 16;
 
     // Observe previously collected cumulative backend diagnostics. No file
@@ -979,6 +996,7 @@ message Command {
 
     Explain explain = 19;
     Let let = 20;
+    AddRules add_rules = 21;
   }
 }
 
@@ -988,8 +1006,8 @@ message Command {
 // value; failed evaluation retains it and any completed prefix effects. Sequential
 // same-sort assignments overwrite.
 // The slot's type exists after setup even if this command never executes.
-// Initializers use the enclosing direct-Action Eq scope and a fresh ordinary
-// memo. Reassignment contributes to loop progress through ordinary write tracking.
+// Initializers can read preceding locals and use a fresh expression memo.
+// Reassignment contributes to loop progress through ordinary write tracking.
 message Let {
   optional uint32 binding = 1 [(buf.validate.field).required = true];
   optional uint32 value = 2 [(buf.validate.field).required = true];
@@ -1001,7 +1019,8 @@ message Let {
 // Generated proof rules retain their preparation-time admission, and internal
 // maintenance/invariant failures do not become expected query failures.
 message Check {
-  repeated uint32 facts = 1 [packed = true]; // index into the enclosing `nodes`
+  reserved 1;
+  repeated Fact facts = 2;
 }
 
 // Prove one conjunctive query with Check's typing and variable-binding rules.
@@ -1012,7 +1031,8 @@ message Check {
 // Do not reject solely because proofs are disabled before running the native
 // command: witness failure and completed effects follow native execution order.
 message Prove {
-  repeated uint32 facts = 1 [packed = true]; // index into the enclosing `nodes`
+  reserved 1;
+  repeated Fact facts = 2;
 }
 
 // Request a proof for an existing witness of this declared constructor. The
@@ -1125,7 +1145,7 @@ enum Extractor {
 // Include every installed declaration and nominal equality sort, even unused,
 // and every global slot as a binding node, including unset slots. Include only
 // referenced primitive/structural sorts and their children, not backend inventory,
-// and preserve current named ruleset bindings and their ordered rule values,
+// and preserve current named rulesets and their ordered rule values,
 // including empty bindings. A shared value appears in each relevant binding.
 // Omit rules retained only in private registration caches. Backend builtin
 // descriptors remain in GetBuiltins.
@@ -1139,24 +1159,29 @@ enum Extractor {
 // installation follows Program's normal rules; scheduler/seminaive history
 // is not resumed.
 //
-// Export commands contain data Actions followed by Let assignments for populated
-// global slots, with no queries, Runs or loops.
-// Emit exactly one direct Action.term for each canonical equality
-// class, naming its unique Eq location with all its constructor rows as
-// members. Include empty/unreachable classes.
-// Emit relation rows as direct Action.term Calls; write every function row,
-// including Unit outputs, with Set. Then emit SetCost annotations, then subsume
-// for subsumed constructor rows; no delete or panic actions.
-// Emit one Let for each populated global slot, referencing its exported value;
-// emit no assignment for unset slots. Preserve these binding nodes as setup roots.
-// These explicit roots inventory stored classes, not arbitrary arena nodes or
-// Eq locations in saved code. Shared Eq locations preserve references
-// across this list. Keep all canonical rows and extant cost/subsumption
-// annotations. A row is its typed callee and canonical arguments, not a Call
-// node's identity. Each constructor/relation row has one inventory occurrence;
-// each function/cost key is written once. A canonical export restored into empty
-// data must not depend on replaying conflict merges.
+// Emit one AddRules per persistent named selection, with its active members
+// in order, including empty selections. Then emit reconstruction actions and
+// assignments to populated global slots. No queries, Runs or loops execute.
 //
+// Allocate a distinct scoped class reference for each class that cannot obtain
+// a representative from emitted rows without a forward dependency. Use a
+// typed Action.fresh for ungrounded and empty classes, including unreachable
+// ones. A grounded representative may use Action.let. Shared class references
+// are typed locals, so recursive class relationships never require expression
+// cycles. To restore a constructor row, evaluate its Call over those references
+// and union its result with its recorded output class when needed. Neither
+// fresh nor let adds a visible user table declaration or global slot. Proof
+// implementations may use private witnesses with distinct identities; these
+// are never user rows and do not restore original derivations.
+//
+// Emit relation rows as Action.term Calls. Write every function row, including
+// Unit outputs, with Set after referenced class identities are established.
+// Do not evaluate a function lookup to reconstruct its own row. Then restore
+// explicit SetCost annotations (including zero), and subsume retained rows
+// with that flag. Assign each populated global once. Unset globals still have
+// binding nodes. Restore each canonical row once; a fresh compatible handle
+// must not depend on conflict merges. Compare restored state up to a bijection
+// of class identities per sort, not by byte identity.
 // Exported values use exact PrimitiveValue payloads and shared class references,
 // not primitive calls, function lookups or extraction. Lambda bodies and saved
 // definitions remain deferred code; captures, partial arguments, custom args
@@ -1206,9 +1231,16 @@ message GetTableStats {
 // the optional cap is reached, until matches, or execution fails. Run itself
 // remains one round. A completed top-level Loop returns RunResult.
 message Loop {
+  option (buf.validate.message).cel = {
+    id: "loop.no_add_rules"
+    message: "AddRules must be a direct Program command"
+    expression: "this.body.all(c, !has(c.add_rules))"
+  };
+
   repeated Command body = 1;
   // Conjunctive pre-check before each iteration. Empty means no condition.
-  repeated uint32 until = 2 [packed = true];
+  reserved 2;
+  repeated Fact until = 4;
   // Absent is unbounded; zero executes no body or until check.
   optional uint64 max_iterations = 3;
 }
@@ -1335,10 +1367,11 @@ message CreateEGraphResponse {
 message EGraphSnapshot {
   option (buf.validate.message).cel = {
     id: "egraph_snapshot.cost_sort_in_range"
-    message: "options.cost_sort must index a non-variable sort in program"
+    message: "options.cost_sort must index a concrete non-equality sort in program"
     expression:
       "has(this.options.cost_sort) && this.options.cost_sort < uint(size(this.program.sorts)) && "
-      "!has(this.program.sorts[int(this.options.cost_sort)].var)"
+      "!has(this.program.sorts[int(this.options.cost_sort)].var) && "
+      "!has(this.program.sorts[int(this.options.cost_sort)].eq)"
   };
 
   EGraphOptions options = 1 [(buf.validate.field).required = true];
@@ -1368,11 +1401,12 @@ message DestroyEGraphResponse {}
 // before installation/commands. Rejected preparation contributes no input;
 // later execution failure retains the accepted input, including its suffix.
 // This records inputs only: no outcomes, resource/lifecycle events or raw bytes.
-// Remap arenas while preserving command order, graph sharing and distinct Eq
-// locations. Declarations are cumulative, so earlier Freeze observations may
-// contain extra definition metadata. This is not exact replay after failure.
-// Capture historic named Run selections as needed when combining inputs, also
-// inside nested commands: later binding replacements must not retarget them.
+// Remap arenas while preserving command order and graph sharing. Preserve the
+// separate lifetime of each submitted command list's locals by capture-avoiding
+// renaming when combining lists. Declarations are cumulative; earlier Freeze
+// observations may see extra definition metadata. This is not exact replay
+// after failure. Named Runs retain their references and AddRules their ordered
+// position; no inline copy of named membership is needed.
 // GetHistory contributes no input. Clone retains the shared past independently;
 // Destroy releases only its graph's history. Host implementations remain external.
 message GetHistoryRequest {
@@ -1425,7 +1459,6 @@ message RunProgramOutput {
       "(has(n.apply) ? [n.apply.function] + n.apply.args : "
       "has(n.call) ? n.call.args : "
       "has(n.get_cost) ? n.get_cost.args : "
-      "has(n.eq) ? n.eq.members : "
       "has(n.primitive_value) ? [n.primitive_value].map(v, "
       "has(v.lambda) ? v.lambda.captures + [v.lambda.body] : "
       "has(v.partial_call) ? v.partial_call.args : "
@@ -1454,13 +1487,6 @@ message RunProgramOutput {
       "(n.sort_id < uint(size(this.sorts)) && has(this.sorts[int(n.sort_id)].func)))"
   };
   option (buf.validate.message).cel = {
-    id: "run_program_output.empty_eq_sort"
-    message: "an empty equality group requires an equality sort"
-    expression:
-      "this.nodes.all(n, !has(n.eq) || size(n.eq.members) > 0 || "
-      "(n.sort_id < uint(size(this.sorts)) && has(this.sorts[int(n.sort_id)].eq)))"
-  };
-  option (buf.validate.message).cel = {
     id: "run_program_output.table_output_refs_in_range"
     message: "printed cells and column sorts must index the response arenas"
     expression:
@@ -1472,7 +1498,38 @@ message RunProgramOutput {
       "(!has(o.table_stats) || o.table_stats.stats.all(t, "
       "t.columns.all(c, c.sort < uint(size(this.sorts))))))"
   };
-  repeated Node nodes = 1;
+  option (buf.validate.message).cel = {
+    id: "run_program_output.extraction_refs_in_range"
+    message: "extracted terms and costs must index nodes"
+    expression:
+      "this.outputs.all(o, !has(o.extraction) || o.extraction.roots.all(r, r.variants.all(v, "
+      "v.term < uint(size(this.nodes)) && (!has(v.cost) || v.cost < uint(size(this.nodes))))))"
+  };
+  option (buf.validate.message).cel = {
+    id: "run_program_output.proof_rule_refs_in_range"
+    message: "proof rule expressions must index response nodes"
+    expression:
+      "this.outputs.all(o, !has(o.proof) || "
+      "o.proof.rules.all(r, "
+      "(!has(r.rule) || (r.rule.query.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs])"
+      ".all(i, i < uint(size(this.nodes))))"
+      " && r.rule.actions.all(a, (has(a.term) ? [a.term]"
+      " : has(a.set)"
+      " ? a.set.target.args + [a.set.value]"
+      " : has(a.delete) ? a.delete.args"
+      " : has(a.subsume) ? a.subsume.args"
+      " : has(a.set_cost)"
+      " ? a.set_cost.target.args + [a.set_cost.cost]"
+      " : has(a.union)"
+      " ? [a.union.lhs, a.union.rhs]"
+      " : has(a.let) ? [a.let.value] : [])"
+      ".all(i, i < uint(size(this.nodes)))"
+      " && (!has(a.union) || [this.nodes[int(a.union.lhs)].sort_id].all(sort, sort == this.nodes[int(a.union.rhs)].sort_id"
+      " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
+      " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq)))))))"
+      ")"
+  };
+  repeated Node nodes = 1; // children precede their parent as in Program
   repeated Sort sorts = 2;
   // Completion order. Only completed top-level controls return RunResult;
   // observations are delivered at every depth, including during loops.
@@ -1525,7 +1582,7 @@ message Error {
   string message = 2 [(buf.validate.field).string.min_len = 1];
 
   // Compact authored code with its reachable nodes, sorts and user declarations.
-  // All references are local to this Program; shared nodes and Eq cycles retain
+  // All references are local to this Program; shared nodes retain
   // their identity. Builtin implementations still belong to the backend catalog.
   // This is code context, not the database or values of a particular firing.
   // Optional when no valid authored context exists, including malformed inputs.
@@ -1624,9 +1681,23 @@ message ProofResult {
       ".all(i, i < uint(size(this.proofs))))"
   };
 
+  option (buf.validate.message).cel = {
+    id: "proof_result.rules_in_range"
+    message: "rule steps must index directed normalized rules"
+    expression:
+      "this.rules.all(r, has(r.rule)) && this.proofs.all(p, !has(p.rule) || "
+      "(p.rule.rule < uint(size(this.rules)) && "
+      "size(p.rule.premise_proofs) == size(this.rules[int(p.rule.rule)].rule.query)))"
+  };
   repeated ProofTerm terms = 1;
   repeated ProofStep proofs = 2;
   optional uint32 root = 3 [(buf.validate.field).required = true];
+
+  // Directed, normalized rules actually used in this proof, interned within
+  // this result. They reference the enclosing RunProgramOutput arenas. A
+  // bidirectional rewrite contributes its used directions separately. A
+  // generated native rule need not have an authored counterpart.
+  repeated Rule rules = 4;
 }
 
 // The native TermDag syntax, without invented sorts or executable call typing.
@@ -1686,7 +1757,12 @@ message ProofRule {
     expression: "this.substitution.all(b, this.substitution.filter(c, c.name == b.name).size() == 1)"
   };
 
-  string name = 1;
+  reserved 1;
+  reserved "name";
+
+  // Index into ProofResult.rules. Premise proofs follow that normalized
+  // rule's query order, including facts introduced during normalization.
+  optional uint32 rule = 4 [(buf.validate.field).required = true];
   repeated uint32 premise_proofs = 2 [packed = true]; // indices into ProofResult.proofs
   // Emit in name order for deterministic encoding. Names identify native rule
   // variables; values index ProofResult.terms. No duplicate keys are allowed.
@@ -1754,8 +1830,8 @@ message ExtractedRoot {
 }
 
 // One extracted variant; its sort is carried by its response-arena node.
-// The term and any cost are finite, closed data, with no `Eq` class groups
-// in data positions. Lambda bodies are separately scoped code.
+// The term and any cost are finite, closed data. Lambda bodies are separately
+// scoped code.
 message ExtractedTerm {
   uint32 term = 1; // index into `RunProgramOutput.nodes`
 

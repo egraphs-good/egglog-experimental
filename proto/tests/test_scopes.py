@@ -1,4 +1,4 @@
-"""Clone/destroy wire checks; handle liveness belongs to E."""
+"""Scope command and location wire validation."""
 
 import unittest
 

@@ -1,6 +1,6 @@
 # Constant-folding conformance
 
-The three authoring examples execute through their actual frontends. The shared
+With matching runtime builds, the three examples execute through their actual frontends. The shared
 runner compares public input history after the final Freeze against one reviewed
 `constant-folding.expected.textproto`. Source's host submits Freeze separately;
 Freeze is an observation command, not source syntax. Request batching can differ.
@@ -9,17 +9,22 @@ Their standalone entry points use ordinary graphs; the capture harness supplies
 recording graphs and owns Freeze, snapshot inspection and history serialization.
 The authoring statements are shared, without source rewriting or duplicate bodies.
 
-`normalizer.py` only reorders declarations, bindings and arena entries, remapping
-their references. It preserves all records, names, metadata, field presence and
-graph sharing. Unsupported kinds and unanchored identity graphs fail explicitly.
+`normalizer.py` only reorders declarations and arena entries, remapping their
+references. It emits nodes in postorder and rejects forward expression edges. It preserves all records, names, metadata, field presence and
+graph sharing. Unsupported kinds and unanchored calls fail explicitly.
 TextProto formatting comes from the generated schema descriptors.
 
-Run the normalizer tests from the experimental checkout with a Python environment
-containing the generated SDK dependencies:
+Run the ordering and worked-fixture checks from the repository root:
 
 ```sh
-PYTHONPATH=. "$PYTHON" -B -m unittest discover -s proto/conformance -p 'test_*.py'
+make proto-gen
+uv run --locked python -m unittest discover -s proto/conformance
 ```
+
+The expected TextProto is a structural fixture for this schema revision. It
+must be checked against fresh captures once the external engines support the
+revised wire records. The fixtures test shape and references without executing
+Egglog.
 
 For integration, install matching native and SDK builds into the selected Python
 environment, and build the isolated Rust example against this checkout:

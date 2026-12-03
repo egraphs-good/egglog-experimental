@@ -16,6 +16,7 @@ from egglog.bindings import _ProtoEngine
 from egglog_proto.egglog.v1 import egglog_pb as generated
 from google.protobuf import text_format
 from normalizer import normalize, schema_messages
+from observations import assert_snapshot
 
 HERE = Path(__file__).resolve().parent
 TYPES = schema_messages(generated)
@@ -108,43 +109,6 @@ def assert_observations(frames):
     assert len(reports) == 1 and reports[0].updated and not reports[0].can_stop
     assert len(snapshots) == 1
     assert_snapshot(snapshots[0])
-
-
-def assert_snapshot(snapshot):
-    """Check concrete class-reference edges, table storage and subsumption."""
-    program = snapshot.program
-    cost_sort = program.sorts[snapshot.options.cost_sort]
-    assert cost_sort.WhichOneof("kind") == "primitive" and cost_sort.primitive.name == "i64"
-    assert snapshot.options.seminaive
-    lets = [command.let for command in program.commands if command.WhichOneof("kind") == "let"]
-    assert len(lets) == 1 and program.nodes[lets[0].binding].binding == "sum"
-    root = lets[0].value
-    assert program.nodes[root].WhichOneof("kind") == "eq"
-    members = {program.nodes[index].call.func: program.nodes[index].call for index in program.nodes[root].eq.members}
-    assert len(program.nodes[root].eq.members) == 2 and set(members) == {"Num", "Add"}
-    assert program.nodes[members["Num"].args[0]].primitive_value.i64 == 5
-    children = list(members["Add"].args)
-    assert len(children) == 2 and len({root, *children}) == 3
-    for child, literal in zip(children, (2, 3), strict=True):
-        node = program.nodes[child]
-        assert node.WhichOneof("kind") == "eq" and len(node.eq.members) == 1
-        producer = program.nodes[node.eq.members[0]]
-        assert producer.WhichOneof("kind") == "call" and producer.call.func == "Num"
-        assert len(producer.call.args) == 1
-        assert program.nodes[producer.call.args[0]].primitive_value.i64 == literal
-    actions = [command.action for command in program.commands if command.WhichOneof("kind") == "action"]
-    terms = [action.term for action in actions if action.WhichOneof("kind") == "term"]
-    assert len(actions) == 5 and len(terms) == 3 and set(terms) == {root, *children}
-    sets = [action.set for action in actions if action.WhichOneof("kind") == "set"]
-    assert len(sets) == 1 and sets[0].target.func == "value"
-    assert list(sets[0].target.args) == [root]
-    assert program.nodes[sets[0].value].primitive_value.i64 == 5
-    subsumed = [action.subsume for action in actions if action.WhichOneof("kind") == "subsume"]
-    assert len(subsumed) == 1 and subsumed[0].func == "Add"
-    assert list(subsumed[0].args) == children
-    assert len(program.rulesets) == 1 and program.rulesets[0].name == ""
-    assert len(program.rulesets[0].value.rules) == 1
-    assert program.rulesets[0].value.rules[0].name == "fold"
 
 
 def main():

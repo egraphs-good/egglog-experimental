@@ -22,45 +22,39 @@ class HistorySchemaTests(unittest.TestCase):
                 validate(request)
                 self.assertEqual(type(request).from_binary(request.to_binary()), request)
 
-    def test_history_program_keeps_command_order_and_distinct_union_locations(self):
+    def test_history_preserves_addition_order_and_named_and_inline_runs(self):
+        fact = ir.Fact(kind=Oneof("eq", ir.Equality(lhs=0, rhs=1)))
         rule = ir.Rule(
-            kind=Oneof("rule", ir.RuleBody(query=[0], actions=[ir.Action(kind=Oneof("term", 1))])),
+            kind=Oneof("rule", ir.RuleBody(query=[fact, fact])),
             eval_mode=ir.RuleEvalMode.SEMINAIVE,
         )
+        selections = [
+            ir.RulesetSelection(kind=Oneof("name", "g")),
+            ir.RulesetSelection(kind=Oneof("ruleset", ir.Ruleset(rules=[rule]))),
+        ]
+        run = ir.Command(kind=Oneof("run", ir.Run(rulesets=selections)))
+        addition = ir.Command(kind=Oneof("add_rules", ir.AddRules(name="g", rules=[rule])))
         program = ir.Program(
             sorts=[ir.Sort(kind=Oneof("eq", "E"))],
-            nodes=[ir.Node(kind=Oneof("eq", ir.Eq())) for _ in range(2)],
-            rulesets=[ir.RulesetBinding(name="g", value=ir.Ruleset(rules=[rule, rule]))],
-            commands=[
-                ir.Command(kind=Oneof("action", ir.Action(kind=Oneof("term", 0)))),
-                ir.Command(kind=Oneof("freeze", ir.Freeze())),
-                ir.Command(kind=Oneof("run", ir.Run(rulesets=[
-                    ir.RulesetSelection(kind=Oneof("ruleset", ir.Ruleset(rules=[rule, rule]))),
-                ]))),
-            ],
+            nodes=[ir.Node(sort_id=0, kind=Oneof("var", name)) for name in ("a", "b")],
+            commands=[run, addition, run, addition],
         )
-        validate(program)
         for decoded in (
             ir.Program.from_binary(program.to_binary()),
             ir.Program.from_json(program.to_json()),
         ):
             validate(decoded)
             self.assertEqual(decoded, program)
-            self.assertEqual([command.kind.field for command in decoded.commands],
-                             ["action", "freeze", "run"])
-            self.assertEqual(decoded.rulesets[0].value.rules[0].kind.value.query, [0])
-            self.assertEqual(decoded.rulesets[0].value.rules[0].kind.value.actions[0].kind.value, 1)
-            self.assertEqual(decoded.commands[2].kind.value.rulesets[0].kind.value.rules,
-                             decoded.rulesets[0].value.rules)
-            self.assertEqual(len(decoded.nodes), 2)
+            self.assertEqual(decoded.commands[1].kind.value.rules[0].kind.value.query, [fact, fact])
 
     def test_exported_history_uses_ordinary_program_validation(self):
         validate(ir.Program())
         with self.assertRaises(TypeError):
-            ir.Program(rules=[])
+            ir.Program(rulesets=[])
         with self.assertRaises(ValidationError):
-            validate(ir.Program(rulesets=[ir.RulesetBinding(value=ir.Ruleset(rules=[ir.Rule()]))]))
-
+            validate(ir.Program(commands=[
+                ir.Command(kind=Oneof("add_rules", ir.AddRules(rules=[ir.Rule()]))),
+            ]))
 
 
 if __name__ == "__main__":

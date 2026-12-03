@@ -40,8 +40,8 @@ class ExpectedFailureSchemaTests(unittest.TestCase):
             "fail", ir.Command(kind=Oneof("check", ir.Check())),
         ))))
         self.assertEqual(nested.to_binary(), bytes.fromhex("8201058201021200"))
-        for encoded in ("", "820100", "820103820100", "820103a20100"):
-            # The last child contains unknown arm 20, not an expected failure.
+        for encoded in ("", "820100", "820103820100", "820103b20100"):
+            # The last child contains unknown arm 22, not an expected failure.
             with self.subTest(encoded=encoded), self.assertRaises(ValidationError):
                 validate(ir.Command.from_binary(bytes.fromhex(encoded)))
         for invalid in (
@@ -82,7 +82,7 @@ class ExpectedFailureSchemaTests(unittest.TestCase):
                 validate(location)
 
     def test_existing_command_arm_bytes_are_unchanged(self):
-        # Captured from immutable S1fc before adding Command.fail.
+        # These existing command arms retain their wire tags.
         cases = [
             ("action", ir.Action(kind=Oneof("panic", "expected")), "0a0a22086578706563746564"),
             ("check", ir.Check(), "1200"),
@@ -109,43 +109,21 @@ class ExpectedFailureSchemaTests(unittest.TestCase):
 
 
 class RulesetSchemaTests(unittest.TestCase):
-    def test_bindings_use_program_tag_7_and_keep_order_and_duplicates(self):
+    def test_add_rules_uses_tag_21_and_keeps_order_and_duplicates(self):
         rule = ir.Rule(kind=Oneof("rule", ir.RuleBody()), eval_mode=ir.RuleEvalMode.SEMINAIVE)
         for name, rules in (("", []), ("g", [rule]), ("snowman-☃", [rule, rule, rule])):
             with self.subTest(name=name, rules=rules):
-                program = ir.Program(rulesets=[ir.RulesetBinding(
-                    name=name, value=ir.Ruleset(rules=rules),
-                )])
+                command = ir.Command(kind=Oneof("add_rules", ir.AddRules(name=name, rules=rules)))
+                program = ir.Program(commands=[command, command])
                 validate(program)
-                self.assertTrue(program.to_binary().startswith(b"\x3a"))
-                for decoded in (
-                    ir.Program.from_binary(program.to_binary()),
-                    ir.Program.from_json(program.to_json()),
-                ):
-                    self.assertEqual(decoded, program)
-        self.assertEqual(ir.Program(rulesets=[
-            ir.RulesetBinding(value=ir.Ruleset()),
-        ]).to_binary(), bytes.fromhex("3a021200"))
+                self.assertTrue(command.to_binary().startswith(bytes.fromhex("aa01")))
+                self.assertEqual(ir.Program.from_binary(program.to_binary()), program)
+                self.assertEqual(ir.Program.from_json(program.to_json()), program)
 
-    def test_binding_values_are_required_and_names_are_unique_per_program(self):
-        for name in ("", "g"):
-            with self.subTest(name=name):
-                with self.assertRaises(ValidationError):
-                    validate(ir.RulesetBinding(name=name))
-                with self.assertRaises(ValidationError):
-                    validate(ir.Program(rulesets=[
-                        ir.RulesetBinding(name=name, value=ir.Ruleset()),
-                        ir.RulesetBinding(name=name, value=ir.Ruleset()),
-                    ]))
-        validate(ir.Program(rulesets=[
-            ir.RulesetBinding(value=ir.Ruleset()),
-            ir.RulesetBinding(name="g", value=ir.Ruleset()),
-        ]))
-
-    def test_bindings_and_literal_selections_validate_rule_values_and_roots(self):
+    def test_additions_and_literal_selections_validate_rule_values_and_roots(self):
         invalid_rules = [
             ir.Rule(),
-            ir.Rule(kind=Oneof("rule", ir.RuleBody(query=[0])), eval_mode=ir.RuleEvalMode.SEMINAIVE),
+            ir.Rule(kind=Oneof("rule", ir.RuleBody(query=[ir.Fact(kind=Oneof("expr", 0))])), eval_mode=ir.RuleEvalMode.SEMINAIVE),
             ir.Rule(kind=Oneof("rule", ir.RuleBody(actions=[ir.Action(kind=Oneof("term", 0))])),
                     eval_mode=ir.RuleEvalMode.SEMINAIVE),
             ir.Rule(kind=Oneof("rewrite", ir.Rewrite(lhs=0, rhs=0)),
@@ -156,13 +134,22 @@ class RulesetSchemaTests(unittest.TestCase):
         for rule in invalid_rules:
             ruleset = ir.Ruleset(rules=[rule])
             for program in (
-                ir.Program(rulesets=[ir.RulesetBinding(name="g", value=ruleset)]),
+                ir.Program(commands=[ir.Command(kind=Oneof("add_rules", ir.AddRules(name="g", rules=[rule])))]),
                 ir.Program(commands=[ir.Command(kind=Oneof("run", ir.Run(rulesets=[
                     ir.RulesetSelection(kind=Oneof("ruleset", ruleset)),
                 ])))]),
             ):
                 with self.subTest(rule=rule, program=program), self.assertRaises(ValidationError):
                     validate(program)
+
+    def test_add_rules_cannot_be_wrapped_or_repeated_in_a_loop(self):
+        addition = ir.Command(kind=Oneof("add_rules", ir.AddRules(name="g")))
+        for command in (
+            ir.Command(kind=Oneof("fail", addition)),
+            ir.Command(kind=Oneof("loop", ir.Loop(body=[addition], max_iterations=0))),
+        ):
+            with self.subTest(command=command), self.assertRaises(ValidationError):
+                validate(ir.Program(commands=[command]))
 
     def test_run_selections_distinguish_empty_default_unknown_and_literals(self):
         rule = ir.Rule(kind=Oneof("rule", ir.RuleBody()), eval_mode=ir.RuleEvalMode.SEMINAIVE)
@@ -201,7 +188,7 @@ class RulesetSchemaTests(unittest.TestCase):
         validate(rule)
         self.assertEqual(ir.Rule.from_binary(rule.to_binary()), rule)
         self.assertNotIn("rules", ir.Program.__annotations__)
-        self.assertFalse(hasattr(ir, "AddRules"))
+        self.assertFalse(hasattr(ir, "RulesetBinding"))
         self.assertFalse(hasattr(ir, "Scheduler"))
         with self.assertRaises(ValidationError):
             validate(ir.Command.from_binary(bytes.fromhex("920100")))
@@ -262,7 +249,7 @@ class ProofSchemaTests(unittest.TestCase):
         justifications = [
             Oneof("fiat", ir.Unit()),
             Oneof("rule", ir.ProofRule(
-                name="rule-name", premise_proofs=[0, 0],
+                rule=0, premise_proofs=[0, 0],
                 substitution=[ir.ProofBinding(name="x", term=0)],
             )),
             Oneof("merge_fn", ir.ProofMergeFn(function="f", old_proof=0, new_proof=1)),
@@ -271,14 +258,24 @@ class ProofSchemaTests(unittest.TestCase):
             Oneof("congr", ir.ProofCongr(proof=0, child_index=0, child_proof=1)),
             Oneof("container_normalize", 5),
             Oneof("eval", ir.Unit()),
-            Oneof("rule", ir.ProofRule(premise_proofs=list(range(8)))),
+            Oneof("rule", ir.ProofRule(rule=1, premise_proofs=list(range(8)))),
         ]
         result = ir.ProofResult(
             terms=terms,
             proofs=[ir.ProofStep(lhs=6, rhs=6, justification=j) for j in justifications],
             root=8,
+            rules=[
+                ir.Rule(
+                    name=name,
+                    kind=Oneof("rule", ir.RuleBody(query=[ir.Fact(kind=Oneof("expr", 0))] * count)),
+                    eval_mode=ir.RuleEvalMode.SEMINAIVE,
+                )
+                for name, count in (("fold", 2), ("fold", 8), (None, 0))
+            ],
         )
         response = ir.RunProgramOutput(
+            sorts=[ir.Sort(kind=Oneof("eq", "E"))],
+            nodes=[ir.Node(sort_id=0, kind=Oneof("var", "x"))],
             outputs=[ir.CommandOutput(
                 kind=Oneof("proof", result), location=ir.CommandLocation(path=[0]),
             )],
@@ -287,6 +284,45 @@ class ProofSchemaTests(unittest.TestCase):
         decoded = ir.RunProgramOutput.from_binary(response.to_binary())
         self.assertEqual(decoded, response)
         self.assertEqual(decoded.outputs[0].kind.value.terms[1].kind.value.value.value, 0x7FF8000000000042)
+
+    def test_proof_rules_index_directed_bodies_with_shared_normalized_premises(self):
+        def direction(lhs, rhs, label=None):
+            return ir.Rule(
+                name=label,
+                eval_mode=ir.RuleEvalMode.SEMINAIVE,
+                kind=Oneof("rule", ir.RuleBody(
+                    query=[ir.Fact(kind=Oneof("expr", lhs))],
+                    actions=[ir.Action(kind=Oneof("union", ir.Equality(lhs=lhs, rhs=rhs)))],
+                )),
+            )
+
+        rules = [direction(0, 1), direction(1, 0), direction(0, 2, "fold"), direction(2, 0, "fold")]
+        result = ir.ProofResult(
+            terms=[ir.ProofTerm(kind=Oneof("var", "x"))],
+            proofs=[ir.ProofStep(lhs=0, rhs=0, justification=Oneof("fiat", ir.Unit()))] + [
+                ir.ProofStep(lhs=0, rhs=0, justification=Oneof("rule", ir.ProofRule(
+                    rule=index, premise_proofs=[0],
+                ))) for index in (0, 1, 2, 0, 3)
+            ],
+            root=5,
+            rules=rules,
+        )
+        response = ir.RunProgramOutput(
+            sorts=[ir.Sort(kind=Oneof("eq", "E"))],
+            nodes=[ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func=name))) for name in ("A", "B", "C")],
+            outputs=[ir.CommandOutput(kind=Oneof("proof", result), location=ir.CommandLocation(path=[0]))],
+        )
+        validate(response)
+        decoded = ir.RunProgramOutput.from_binary(response.to_binary()).outputs[0].kind.value
+        self.assertEqual(decoded.rules, rules)
+        self.assertEqual([step.justification.value.rule for step in decoded.proofs[1:]], [0, 1, 2, 0, 3])
+        result.proofs[1].justification.value.rule = 4
+        with self.assertRaises(ValidationError):
+            validate(response)
+        result.proofs[1].justification.value.rule = 0
+        result.proofs[1].justification.value.premise_proofs = []
+        with self.assertRaises(ValidationError):
+            validate(response)
 
     def test_proof_literals_reuse_scalar_values_and_reject_child_bearing_data(self):
         for payload in [
@@ -336,7 +372,7 @@ class ProofSchemaTests(unittest.TestCase):
             ),
             ir.ProofResult(terms=[term], proofs=[ir.ProofStep(
                 lhs=0, rhs=0, justification=Oneof("rule", ir.ProofRule(
-                    substitution=[ir.ProofBinding(name="x", term=1)],
+                    rule=0, substitution=[ir.ProofBinding(name="x", term=1)],
                 )),
             )], root=0),
         ]
@@ -346,7 +382,7 @@ class ProofSchemaTests(unittest.TestCase):
 
     def test_every_justification_reference_is_checked(self):
         invalid = [
-            Oneof("rule", ir.ProofRule(premise_proofs=[1])),
+            Oneof("rule", ir.ProofRule(rule=0, premise_proofs=[1])),
             Oneof("merge_fn", ir.ProofMergeFn(function="f", old_proof=1, new_proof=0)),
             Oneof("merge_fn", ir.ProofMergeFn(function="f", old_proof=0, new_proof=1)),
             Oneof("trans", ir.ProofTrans(left=1, right=0)),
@@ -366,7 +402,7 @@ class ProofSchemaTests(unittest.TestCase):
 
     def test_duplicate_substitution_names_are_rejected(self):
         with self.assertRaises(ValidationError):
-            validate(ir.ProofRule(substitution=[
+            validate(ir.ProofRule(rule=0, substitution=[
                 ir.ProofBinding(name="x", term=0), ir.ProofBinding(name="x", term=1),
             ]))
 

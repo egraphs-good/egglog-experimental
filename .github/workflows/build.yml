@@ -32,4 +32,11 @@ jobs:
         setup_only: true
         pr_comment: false
     - run: make proto-lint proto-test
+    - run: uv run --locked python -m unittest discover -s proto/conformance
+    - run: uv build gen/python --out-dir "$RUNNER_TEMP/egglog-sdk"
+    - name: Run the README validation example with the built wheel
+      run: |
+        sed -n '/^python - <<.PY./,/^PY$/p' proto/README.md > "$RUNNER_TEMP/proto-example.sh"
+        test -s "$RUNNER_TEMP/proto-example.sh"
+        uv run --locked --with "$RUNNER_TEMP"/egglog-sdk/*.whl bash "$RUNNER_TEMP/proto-example.sh"
     - run: cargo check --manifest-path gen/rust/Cargo.toml

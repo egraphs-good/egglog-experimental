@@ -37,7 +37,7 @@ class ReportSchemaTests(unittest.TestCase):
     def test_error_site_requires_its_context_and_local_node_bounds(self):
         context = ir.Program(
             sorts=[ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="i64")))],
-            nodes=[ir.Node(kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 1))))],
+            nodes=[ir.Node(sort_id=0, kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 1))))],
         )
         for program, site, accepted in (
             (None, None, True),
@@ -66,24 +66,23 @@ class ReportSchemaTests(unittest.TestCase):
                 ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="i64"))),
                 ir.Sort(kind=Oneof("eq", "E")),
             ],
-            nodes=[ir.Node(kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 1))))],
+            nodes=[ir.Node(sort_id=0, kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 1))))],
             constructors=[ir.Constructor(name="C", output=1)],
             functions=[ir.Function(name="f")],
             relations=[ir.Relation(name="R")],
             user_defined_primitives=[ir.UserDefinedPrimitive(name="p", body=0)],
-            commands=[ir.Command(kind=Oneof("action", ir.Action(kind=Oneof("term", 0))))],
-            rulesets=[ir.RulesetBinding(value=ir.Ruleset(rules=[ir.Rule(
+            commands=[ir.Command(kind=Oneof("add_rules", ir.AddRules(rules=[ir.Rule(
                 kind=Oneof("rule", ir.RuleBody(actions=[ir.Action(kind=Oneof("term", 0))])),
                 eval_mode=ir.RuleEvalMode.SEMINAIVE,
-            )]))],
+            )])))],
         )
         error = ir.Error(
             code=ir.ErrorCode.RUNTIME_FAILURE, message="failed", context=program,
-            site=ir.ErrorSite(path=[7, 0, 2, 1, 0, 1, 3, 0], node_id=0),
+            site=ir.ErrorSite(path=[5, 0, 21, 2, 0, 1, 3, 0], node_id=0),
         )
         validate(error)
         self.assertEqual(ir.Error.from_binary(error.to_binary()), error)
-        self.assertEqual(error.context.rulesets[0].value.rules[0].kind.value.actions[0].kind.value, 0)
+        self.assertEqual(error.context.commands[0].kind.value.rules[0].kind.value.actions[0].kind.value, 0)
         validate(ir.EGraphSnapshot(options=ir.EGraphOptions(cost_sort=0), program=program))
         validate(ir.RunProgramOutput(nodes=program.nodes, sorts=program.sorts))
 

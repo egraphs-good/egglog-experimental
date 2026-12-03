@@ -4,7 +4,7 @@ This deliberately is not a semantic equivalence checker. Every allocated node
 and sort survives; only their positions and the references to them change.
 """
 
-from collections import defaultdict, deque
+from collections import defaultdict
 
 from google.protobuf import descriptor_pool, message_factory
 
@@ -38,10 +38,9 @@ def schema_messages(generated):
 def normalize(program):
     """Return a permutation of an admitted Program, without editing its content.
 
-    Declarations/groups anchor the setup order by exact names. Ordered syntax
-    roots then anchor node and sort locations, with allocation before traversal
-    to preserve sharing and Eq cycles. Unreferenced leaves and sorts are retained;
-    unrooted Call/Eq graphs are unsupported rather than searched or discarded.
+    Declarations anchor the setup order by exact names. Ordered syntax roots
+    anchor a postorder traversal of the expression DAG. Unreferenced leaves
+    and sorts are retained; unrooted calls are unsupported.
     """
     if program.DESCRIPTOR.full_name != "egglog.v1.Program":
         raise TypeError("expected generated egglog.v1.Program")
@@ -60,10 +59,6 @@ def normalize(program):
                 raise UnsupportedProgram("duplicate callable names")
             names.add(declaration.name)
         collection.sort(key=lambda declaration: declaration.name)
-    if len({binding.name for binding in result.rulesets}) != len(result.rulesets):
-        raise UnsupportedProgram("duplicate ruleset bindings")
-    result.rulesets.sort(key=lambda binding: binding.name)
-
     sorts = []
     sort_ids = {}
     for sort in program.sorts:
@@ -81,19 +76,58 @@ def normalize(program):
 
     nodes = []
     node_ids = {}
-    pending = deque()
+    scalar_kinds = {"i64", "f64_bits", "string", "bool", "unit", "big_int", "big_rat", "rational"}
+    for index, node in enumerate(program.nodes):
+        kind = node.WhichOneof("kind")
+        if not node.HasField("sort_id"):
+            raise UnsupportedProgram("node sort_id must be explicit")
+        if kind == "call" and any(child >= index for child in node.call.args):
+            raise UnsupportedProgram("expression children must precede their parent")
+        if kind == "primitive_value" and node.primitive_value.WhichOneof("value") not in scalar_kinds:
+            raise UnsupportedProgram("only scalar primitive values are supported")
+        if kind not in {"var", "binding", "call", "primitive_value"}:
+            raise UnsupportedProgram(f"node kind: {kind}")
 
     def node_ref(index):
         if not 0 <= index < len(program.nodes):
             raise UnsupportedProgram(f"node reference out of bounds: {index}")
-        if index not in node_ids:
-            node_ids[index] = len(nodes)
-            nodes.append(None)
-            pending.append(index)
+        pending = [(index, False)]
+        while pending:
+            current, children_scheduled = pending.pop()
+            if current in node_ids:
+                continue
+            source = program.nodes[current]
+            if source.WhichOneof("kind") == "call" and not children_scheduled:
+                pending.append((current, True))
+                pending.extend((child, False) for child in reversed(source.call.args) if child not in node_ids)
+                continue
+            node = type(source)()
+            node.CopyFrom(source)
+            node.sort_id = sort_ref(node.sort_id)
+            if node.WhichOneof("kind") == "call":
+                node.call.args[:] = [node_ids[child] for child in node.call.args]
+            node_ids[current] = len(nodes)
+            nodes.append(node)
         return node_ids[index]
 
     def call_refs(call):
         call.args[:] = [node_ref(index) for index in call.args]
+
+    def equality_refs(equality):
+        if not equality.HasField("lhs") or not equality.HasField("rhs"):
+            raise UnsupportedProgram("incomplete Equality")
+        equality.lhs = node_ref(equality.lhs)
+        equality.rhs = node_ref(equality.rhs)
+
+    def fact_refs(facts):
+        for fact in facts:
+            match fact.WhichOneof("kind"):
+                case "expr":
+                    fact.expr = node_ref(fact.expr)
+                case "eq":
+                    equality_refs(fact.eq)
+                case _:
+                    raise UnsupportedProgram("missing Fact")
 
     def action_refs(action):
         kind = action.WhichOneof("kind")
@@ -104,15 +138,30 @@ def normalize(program):
                 raise UnsupportedProgram("incomplete Set")
             call_refs(action.set.target)
             action.set.value = node_ref(action.set.value)
-        elif kind == "subsume":
-            call_refs(action.subsume)
+        elif kind in {"delete", "subsume"}:
+            call_refs(getattr(action, kind))
+        elif kind == "union":
+            equality_refs(action.union)
+        elif kind == "let":
+            if not action.let.HasField("value"):
+                raise UnsupportedProgram("incomplete action Let")
+            action.let.value = node_ref(action.let.value)
+        elif kind == "fresh":
+            if not action.fresh.HasField("sort_id"):
+                raise UnsupportedProgram("incomplete Fresh")
+            action.fresh.sort_id = sort_ref(action.fresh.sort_id)
+        elif kind == "set_cost":
+            if not action.set_cost.HasField("target") or not action.set_cost.HasField("cost"):
+                raise UnsupportedProgram("incomplete SetCost")
+            call_refs(action.set_cost.target)
+            action.set_cost.cost = node_ref(action.set_cost.cost)
         else:
             raise UnsupportedProgram(f"action kind: {kind}")
 
     def rule_refs(rule):
         if rule.WhichOneof("kind") != "rule":
             raise UnsupportedProgram("only RuleBody rules are supported")
-        rule.rule.query[:] = [node_ref(index) for index in rule.rule.query]
+        fact_refs(rule.rule.query)
         for action in rule.rule.actions:
             action_refs(action)
 
@@ -125,6 +174,9 @@ def normalize(program):
             command.let.value = node_ref(command.let.value)
         elif kind == "action":
             action_refs(command.action)
+        elif kind == "add_rules":
+            for rule in command.add_rules.rules:
+                rule_refs(rule)
         elif kind == "run":
             for selection in command.run.rulesets:
                 selection_kind = selection.WhichOneof("kind")
@@ -136,9 +188,9 @@ def normalize(program):
         elif kind == "loop":
             for child in command.loop.body:
                 command_refs(child)
-            command.loop.until[:] = [node_ref(index) for index in command.loop.until]
+            fact_refs(command.loop.until)
         elif kind == "check":
-            command.check.facts[:] = [node_ref(index) for index in command.check.facts]
+            fact_refs(command.check.facts)
         elif kind == "extract":
             command.extract.roots[:] = [node_ref(index) for index in command.extract.roots]
         elif kind != "freeze":
@@ -153,43 +205,16 @@ def normalize(program):
                 declaration.cost = node_ref(declaration.cost)
             if declaration.DESCRIPTOR.name == "Function" and declaration.HasField("merge"):
                 raise UnsupportedProgram("function merge binders")
-    for binding in result.rulesets:
-        if not binding.HasField("value"):
-            raise UnsupportedProgram("missing ruleset value")
-        for rule in binding.value.rules:
-            rule_refs(rule)
     for command in result.commands:
         command_refs(command)
 
-    scalar_kinds = {"i64", "f64_bits", "string", "bool", "unit", "big_int", "big_rat", "rational"}
-
-    def drain():
-        while pending:
-            index = pending.popleft()
-            node = type(program.nodes[index])()
-            node.CopyFrom(program.nodes[index])
-            node.sort_id = sort_ref(node.sort_id)
-            kind = node.WhichOneof("kind")
-            if kind == "call":
-                call_refs(node.call)
-            elif kind == "eq":
-                node.eq.members[:] = [node_ref(child) for child in node.eq.members]
-            elif kind == "primitive_value":
-                scalar = node.primitive_value.WhichOneof("value")
-                if scalar not in scalar_kinds:
-                    raise UnsupportedProgram(f"primitive value kind: {scalar}")
-            elif kind not in {"var", "binding"}:
-                raise UnsupportedProgram(f"node kind: {kind}")
-            nodes[node_ids[index]] = node
-
-    drain()
     leaves = defaultdict(list)
     for index, node in enumerate(program.nodes):
         if index in node_ids:
             continue
         kind = node.WhichOneof("kind")
         if kind not in {"var", "binding", "primitive_value"}:
-            raise UnsupportedProgram("unanchored Call/Eq graph")
+            raise UnsupportedProgram("unanchored call")
         if not 0 <= node.sort_id < len(program.sorts):
             raise UnsupportedProgram("unanchored leaf sort out of bounds")
         key_node = type(node)()
@@ -206,7 +231,6 @@ def normalize(program):
             group.sort(key=lambda index: sort_ids[program.nodes[index].sort_id])
         for index in group:
             node_ref(index)
-        drain()
     for index in sorted(
         set(range(len(program.sorts))) - sort_ids.keys(),
         key=lambda index: program.sorts[index].SerializeToString(deterministic=True),

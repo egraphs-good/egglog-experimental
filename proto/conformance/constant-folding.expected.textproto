@@ -1,137 +1,18 @@
 nodes {
-  eq {
-    members: 2
-    members: 10
-  }
-}
-nodes {
-  eq {
-    members: 2
-    members: 11
-  }
-}
-nodes {
-  var: "e"
-}
-nodes {
-  sort_id: 1
-  call {
-    func: "egglog.core.i64.add"
-    args: 12
-    args: 13
-  }
-}
-nodes {
-  call {
-    func: "Num"
-    args: 12
-  }
-}
-nodes {
-  call {
-    func: "Num"
-    args: 13
-  }
-}
-nodes {
+  sort_id: 0
   binding: "sum"
-}
-nodes {
-  call {
-    func: "Add"
-    args: 14
-    args: 15
-  }
-}
-nodes {
-  eq {
-    members: 6
-    members: 16
-  }
-}
-nodes {
-  sort_id: 1
-  eq {
-    members: 17
-    members: 18
-  }
-}
-nodes {
-  call {
-    func: "Add"
-    args: 19
-    args: 20
-  }
-}
-nodes {
-  call {
-    func: "Num"
-    args: 21
-  }
-}
-nodes {
-  sort_id: 1
-  var: "a"
-}
-nodes {
-  sort_id: 1
-  var: "b"
-}
-nodes {
-  call {
-    func: "Num"
-    args: 22
-  }
-}
-nodes {
-  call {
-    func: "Num"
-    args: 23
-  }
-}
-nodes {
-  call {
-    func: "Num"
-    args: 24
-  }
-}
-nodes {
-  sort_id: 1
-  call {
-    func: "value"
-    args: 6
-  }
-}
-nodes {
-  sort_id: 1
-  primitive_value {
-    i64: 5
-  }
-}
-nodes {
-  call {
-    func: "Num"
-    args: 12
-  }
-}
-nodes {
-  call {
-    func: "Num"
-    args: 13
-  }
-}
-nodes {
-  sort_id: 1
-  call {
-    func: "egglog.core.i64.add"
-    args: 12
-    args: 13
-  }
 }
 nodes {
   sort_id: 1
   primitive_value {
     i64: 2
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 1
   }
 }
 nodes {
@@ -141,9 +22,87 @@ nodes {
   }
 }
 nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 3
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Add"
+    args: 2
+    args: 4
+  }
+}
+nodes {
+  sort_id: 0
+  var: "e"
+}
+nodes {
+  sort_id: 1
+  var: "a"
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 7
+  }
+}
+nodes {
+  sort_id: 1
+  var: "b"
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 9
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Add"
+    args: 8
+    args: 10
+  }
+}
+nodes {
+  sort_id: 1
+  call {
+    func: "egglog.core.i64.add"
+    args: 7
+    args: 9
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 12
+  }
+}
+nodes {
   sort_id: 1
   primitive_value {
     i64: 5
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 14
+  }
+}
+nodes {
+  sort_id: 1
+  call {
+    func: "value"
+    args: 0
   }
 }
 sorts {
@@ -165,89 +124,80 @@ constructors {
 }
 commands {
   let {
-    binding: 6
-    value: 7
+    binding: 0
+    value: 5
   }
 }
 commands {
-  run {
-    rulesets {
-      ruleset {
-        rules {
-          rule {
-            query: 0
-            actions {
-              term: 1
-            }
-            actions {
-              set {
-                target {
-                  func: "value"
-                  args: 2
-                }
-                value: 3
-              }
-            }
-            actions {
-              subsume {
-                func: "Add"
-                args: 4
-                args: 5
-              }
-            }
-          }
-          name: "fold"
-          eval_mode: RULE_EVAL_MODE_SEMINAIVE
-        }
-      }
-    }
-  }
-}
-commands {
-  check {
-    facts: 8
-    facts: 9
-  }
-}
-commands {
-  extract {
-    roots: 6
-    variants: 1
-    extractor: EXTRACTOR_TREE
-  }
-}
-commands {
-  freeze {
-  }
-}
-rulesets {
-  value {
+  add_rules {
     rules {
       rule {
-        query: 0
         actions {
-          term: 1
+          union {
+            lhs: 6
+            rhs: 13
+          }
         }
         actions {
           set {
             target {
               func: "value"
-              args: 2
+              args: 6
             }
-            value: 3
+            value: 12
           }
         }
         actions {
           subsume {
             func: "Add"
-            args: 4
-            args: 5
+            args: 8
+            args: 10
+          }
+        }
+        query {
+          eq {
+            lhs: 6
+            rhs: 11
           }
         }
       }
       name: "fold"
       eval_mode: RULE_EVAL_MODE_SEMINAIVE
     }
+  }
+}
+commands {
+  run {
+    rulesets {
+      name: ""
+    }
+  }
+}
+commands {
+  check {
+    facts {
+      eq {
+        lhs: 0
+        rhs: 15
+      }
+    }
+    facts {
+      eq {
+        lhs: 16
+        rhs: 14
+      }
+    }
+  }
+}
+commands {
+  extract {
+    roots: 0
+    variants: 1
+    extractor: EXTRACTOR_TREE
+  }
+}
+commands {
+  freeze {
   }
 }
 functions {
