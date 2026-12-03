@@ -121,8 +121,10 @@ frontends can wrap Apply in deferred code for first-class callbacks.
 Node sharing compresses the wire representation. Each evaluated use behaves
 like its own copy of the subtree, including reads, effects and failures.
 Use `Action.let` with `Node.var` to evaluate once and reuse the value. Row
-addresses evaluate their arguments and access the named row without calling
-it as an expression. Queries retain the order and duplicates of authored
+addresses for Set, Delete and Subsume evaluate their arguments left-to-right
+without calling the addressed table. Set evaluates the value after its target
+arguments. SetCost performs its constructor lookup or insertion before it
+evaluates the cost. Queries retain the order and duplicates of authored
 `Fact` occurrences. An equality fact tests two operands. `Action.union`
 merges two values of the same nominal equality sort.
 

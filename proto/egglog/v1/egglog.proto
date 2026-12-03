@@ -421,7 +421,8 @@ message Fact {
 // `Action.term`, or `Action.delete`. They cannot be value
 // arguments, `Set.value`, equality operands, lambda captures/results, or deferred
 // code. This restriction covers installed, ambient and locally declared names.
-// A relation row is the bare `Call` node itself.
+// A relation row is the bare `Call` node itself. When evaluation is required,
+// evaluate the arguments left-to-right, then perform the enclosing operation.
 message Call {
   string func = 1 [(buf.validate.field).string.min_len = 1];
   repeated uint32 args = 2 [packed = true]; // index into the enclosing `nodes`
@@ -598,7 +599,8 @@ message Unit {}
 // same behavior as the corresponding occurrence in the unfolded tree,
 // including effects, failures, and reads of intervening writes. An
 // implementation can avoid redundant evaluation when this preserves behavior.
-// A row address evaluates its arguments without evaluating the addressed call.
+// Set, Delete and Subsume evaluate the target's arguments without evaluating
+// the addressed call. SetCost has its own constructor lookup/insertion step.
 // Persistent global assignment uses Command.let rather than a rule action.
 // Set, delete, subsume and SetCost are standalone actions, not value expressions.
 // Execute action lists in order; each Set uses the function's conflict policy
@@ -653,8 +655,9 @@ message ActionLet {
 }
 
 // Write a function row at this action's position, applying its merge on
-// conflict. The target addresses a row without evaluating that lookup;
-// the row need not already exist.
+// conflict. Evaluate the target arguments left-to-right, then the value.
+// The target addresses a row without evaluating that lookup. The row need
+// not already exist.
 message Set {
   Call target = 1 [(buf.validate.field).required = true];
   optional uint32 value = 2 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
