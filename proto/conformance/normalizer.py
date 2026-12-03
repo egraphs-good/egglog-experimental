@@ -61,10 +61,15 @@ def normalize(program):
         collection.sort(key=lambda declaration: declaration.name)
     sorts = []
     sort_ids = {}
+    sort_keys = set()
     for sort in program.sorts:
         kind = sort.WhichOneof("kind")
         if kind not in {"eq", "primitive"} or (kind == "primitive" and sort.primitive.args):
             raise UnsupportedProgram("only nominal and nullary primitive sorts are supported")
+        key = (kind, sort.eq if kind == "eq" else sort.primitive.name)
+        if key in sort_keys:
+            raise UnsupportedProgram(f"duplicate sort: {key[1]}")
+        sort_keys.add(key)
 
     def sort_ref(index):
         if not 0 <= index < len(program.sorts):
@@ -223,13 +228,7 @@ def normalize(program):
         leaves[(program.sorts[node.sort_id].SerializeToString(deterministic=True),
                 key_node.SerializeToString(deterministic=True))].append(index)
     for key in sorted(leaves):
-        group = leaves[key]
-        referenced_sorts = {program.nodes[index].sort_id for index in group}
-        if len(referenced_sorts) > 1:
-            if not referenced_sorts <= sort_ids.keys():
-                raise UnsupportedProgram("unanchored duplicate sort identities")
-            group.sort(key=lambda index: sort_ids[program.nodes[index].sort_id])
-        for index in group:
+        for index in leaves[key]:
             node_ref(index)
     for index in sorted(
         set(range(len(program.sorts))) - sort_ids.keys(),

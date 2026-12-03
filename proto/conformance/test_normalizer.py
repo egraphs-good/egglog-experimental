@@ -17,6 +17,11 @@ TYPES = schema_messages(generated)
 Program = TYPES["Program"]
 
 
+def example_blocks():
+    example = (HERE.parent / "examples" / "constant-folding.md").read_text()
+    return re.findall(r"^```textproto\n(.*?)^```", example, re.S | re.M)
+
+
 def fixture():
     return text_format.Parse('''
         sorts { eq: "Math" doc: "type metadata" }
@@ -108,6 +113,15 @@ class OrderingTests(unittest.TestCase):
         self.assertEqual(len(normalized.sorts), len(original.sorts))
         self.assertEqual(normalize(normalized), normalized)
 
+    def test_duplicate_concrete_sorts_are_rejected_even_if_unused(self):
+        for duplicate in ('eq: "Math" doc: "different"', 'primitive { name: "i64" }'):
+            program = fixture()
+            text_format.Parse(duplicate, program.sorts.add())
+            with self.subTest(duplicate=duplicate), self.assertRaisesRegex(
+                UnsupportedProgram, "duplicate sort"
+            ):
+                normalize(program)
+
     def test_changes_to_ordered_content_remain_visible(self):
         original = fixture()
         expected = normalize(original)
@@ -134,8 +148,7 @@ class OrderingTests(unittest.TestCase):
             normalize(original)
 
     def test_worked_request_and_response_frames(self):
-        example = (HERE.parent / "examples" / "constant-folding.md").read_text()
-        blocks = re.findall(r"(?m)^```textproto\n(.*?)^```", example, re.S | re.M)
+        blocks = example_blocks()
         messages = (
             "CreateEGraphRequest", "CreateEGraphResponse", "RunProgramRequest",
             "RunProgramRequest", "RunProgramResponse", "RunProgramResponse",
@@ -163,6 +176,19 @@ class OrderingTests(unittest.TestCase):
         assert_snapshot(snapshot.output.outputs[0].snapshot)
         self.assertFalse(end.output.outputs)
         self.assertEqual(error.error.context.commands[0].add_rules.name, "reject")
+
+    def test_snapshot_rejects_subsumption_before_the_row_exists(self):
+        frame = text_format.Parse(example_blocks()[6], TYPES["RunProgramResponse"]())
+        export = frame.output.outputs[0].snapshot
+        commands = export.program.commands
+        union = next(i for i, c in enumerate(commands) if c.HasField("action") and c.action.HasField("union"))
+        subsume = next(i for i, c in enumerate(commands) if c.HasField("action") and c.action.HasField("subsume"))
+        reordered = type(commands[subsume])()
+        reordered.CopyFrom(commands[subsume])
+        del commands[subsume]
+        commands.insert(union, reordered)
+        with self.assertRaisesRegex(AssertionError, "subsume precedes insertion"):
+            assert_snapshot(export)
 
 
 if __name__ == "__main__":

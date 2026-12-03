@@ -150,9 +150,15 @@ message Program {
       " && (!has(a.union) || [this.nodes[int(a.union.lhs)].sort_id].all(sort, sort == this.nodes[int(a.union.rhs)].sort_id"
       " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
       " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq))))) && "
-      "(!has(c.check) || c.check.facts.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))) && "
-      "(!has(c.prove) || c.prove.facts.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))) && "
-      "(!has(c.loop) || c.loop.until.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))) && "
+      "(!has(c.check) || c.check.facts.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes)))"
+      " && (!has(f.eq) || [f.eq.lhs, f.eq.rhs].all(i, !has(this.nodes[int(i)].call) || "
+      "!this.relations.exists(d, d.name == this.nodes[int(i)].call.func))))) && "
+      "(!has(c.prove) || c.prove.facts.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes)))"
+      " && (!has(f.eq) || [f.eq.lhs, f.eq.rhs].all(i, !has(this.nodes[int(i)].call) || "
+      "!this.relations.exists(d, d.name == this.nodes[int(i)].call.func))))) && "
+      "(!has(c.loop) || c.loop.until.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes)))"
+      " && (!has(f.eq) || [f.eq.lhs, f.eq.rhs].all(i, !has(this.nodes[int(i)].call) || "
+      "!this.relations.exists(d, d.name == this.nodes[int(i)].call.func))))) && "
       "(!has(c.extract) || c.extract.roots.all(i, i < uint(size(this.nodes)))))"
   };
   option (buf.validate.message).cel = {
@@ -164,7 +170,9 @@ message Program {
       "has(c.run) ? c.run.rulesets.filter(rs, has(rs.ruleset)).map(rs, rs.ruleset.rules) : [])"
       ".all(groups, groups.all(rules, rules.all(r, "
       "(!has(r.rule) || (r.rule.query.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs])"
-      ".all(i, i < uint(size(this.nodes))))"
+      ".all(i, i < uint(size(this.nodes)))"
+      " && (!has(f.eq) || [f.eq.lhs, f.eq.rhs].all(i, !has(this.nodes[int(i)].call) || "
+      "!this.relations.exists(d, d.name == this.nodes[int(i)].call.func))))"
       " && r.rule.actions.all(a, (has(a.term) ? [a.term]"
       " : has(a.set)"
       " ? a.set.target.args + [a.set.value]"
@@ -180,14 +188,17 @@ message Program {
       " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
       " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq))))))"
       " && (!has(r.rewrite) || ([r.rewrite.lhs, r.rewrite.rhs].all(i, i < uint(size(this.nodes))) && "
-      "r.rewrite.conditions.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes))))))"
+      "r.rewrite.conditions.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes)))"
+      " && (!has(f.eq) || [f.eq.lhs, f.eq.rhs].all(i, !has(this.nodes[int(i)].call) || "
+      "!this.relations.exists(d, d.name == this.nodes[int(i)].call.func))))))"
       " && (!has(r.birewrite) || ([r.birewrite.lhs, r.birewrite.rhs].all(i, i < uint(size(this.nodes))) && "
-      "r.birewrite.conditions.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes)))))))"
+      "r.birewrite.conditions.all(f, (has(f.expr) ? [f.expr] : [f.eq.lhs, f.eq.rhs]).all(i, i < uint(size(this.nodes)))"
+      " && (!has(f.eq) || [f.eq.lhs, f.eq.rhs].all(i, !has(this.nodes[int(i)].call) || "
+      "!this.relations.exists(d, d.name == this.nodes[int(i)].call.func)))))))"
       "))"
   };
   // Reject relation children with matching argument sort IDs and Unit result.
-  // Structural-sort equivalence and complete declared/ambient resolution
-  // remain normative: different IDs for equivalent sorts can escape this rule.
+  // Sort uniqueness and complete declared/ambient resolution remain normative.
   option (buf.validate.message).cel = {
     id: "program.relation_children"
     message: "a declared relation call cannot be a value child"
@@ -224,7 +235,8 @@ message Program {
   // each such execution. Query patterns do not use this evaluation memo.
   repeated Node nodes = 2;
 
-  // Sort arena. Every equality entry establishes its nominal sort at setup.
+  // Concrete sorts, unique by resolved sort as specified on Sort.
+  // Every equality entry establishes its nominal sort at setup.
   repeated Sort sorts = 3;
 
   // Order-independent callable definitions sharing one namespace.
@@ -243,11 +255,15 @@ message Program {
 // SORTS — shared concrete types and signature patterns.
 // ---------------------------------------------------------------------------
 
-// Closed sorts are structurally interned: equal container/function shapes
-// denote the same sort. GenericSignature variables are binder-local; shared
-// patterns never share substitutions between signatures or calls.
+// In each concrete arena, emit a single entry for each resolved sort.
+// Receivers reject duplicates even if unused. Compare equality sorts by
+// name, primitive sorts by family and resolved argument sorts, and function
+// sorts by resolved parameter and result sorts. Documentation does not
+// distinguish sorts. Resending a sort in a different message remains valid.
 // Sorts are acyclic through PrimitiveSortRef.args and FuncSort.params/result.
-// CEL checks direct indices, not acyclicity or nested variable scope.
+// CEL checks direct indices; receivers check structural uniqueness, cycles
+// and nested variable scope. GenericSignature variables are binder-local;
+// shared patterns never share substitutions between signatures or calls.
 // In an input Program, eq establishes a nominal equality sort, idempotently by
 // name. Other arena owners describe types without installing them. Primitive
 // references resolve a configured-backend PrimitiveSort from GetBuiltins; missing
@@ -836,7 +852,7 @@ message GenericSignature {
 }
 
 // ---------------------------------------------------------------------------
-// RULE DEFINITIONS — immutable content and replaceable named collections.
+// RULE DEFINITIONS — immutable content and additive named collections.
 // ---------------------------------------------------------------------------
 
 // An immutable rule/rewrite value. Content identity includes its resolved typed
@@ -1146,7 +1162,7 @@ enum Extractor {
 // and every global slot as a binding node, including unset slots. Include only
 // referenced primitive/structural sorts and their children, not backend inventory,
 // and preserve current named rulesets and their ordered rule values,
-// including empty bindings. A shared value appears in each relevant binding.
+// including empty sets. A shared value appears in each relevant set.
 // Omit rules retained only in private registration caches. Backend builtin
 // descriptors remain in GetBuiltins.
 // Include saved code and its dependencies without executing it.
@@ -1238,8 +1254,8 @@ message Loop {
   };
 
   repeated Command body = 1;
-  // Conjunctive pre-check before each iteration. Empty means no condition.
   reserved 2;
+  // Conjunctive pre-check before each iteration. Empty means no condition.
   repeated Fact until = 4;
   // Absent is unbounded; zero executes no body or until check.
   optional uint64 max_iterations = 3;
@@ -1530,7 +1546,7 @@ message RunProgramOutput {
       ")"
   };
   repeated Node nodes = 1; // children precede their parent as in Program
-  repeated Sort sorts = 2;
+  repeated Sort sorts = 2; // unique concrete sorts, as in Program
   // Completion order. Only completed top-level controls return RunResult;
   // observations are delivered at every depth, including during loops.
   repeated CommandOutput outputs = 3;

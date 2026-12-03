@@ -46,6 +46,7 @@ class ExpressionTests(unittest.TestCase):
         for command in (
             action("fresh", ir.Fresh(name="a", sort_id=1)),
             action("fresh", ir.Fresh(name="a", sort_id=3)),
+            action("union", ir.Equality(lhs=1, rhs=1)),
             action("union", ir.Equality(lhs=0, rhs=1)),
             action("union", ir.Equality(lhs=0, rhs=2)),
             action("union", ir.Equality(lhs=0, rhs=3)),
@@ -53,6 +54,39 @@ class ExpressionTests(unittest.TestCase):
         ):
             with self.subTest(command=command), self.assertRaises(ValidationError):
                 validate(ir.Program(sorts=sorts, nodes=nodes, commands=[command]))
+
+    def test_relation_rows_can_be_bare_facts_but_not_equality_operands(self):
+        program = ir.Program(
+            sorts=[ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="Unit")))],
+            relations=[ir.Relation(name="R")],
+            nodes=[
+                ir.Node(sort_id=0, kind=Oneof("var", "x")),
+                ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="R"))),
+            ],
+        )
+        bare = ir.Fact(kind=Oneof("expr", 1))
+        equality = ir.Fact(kind=Oneof("eq", ir.Equality(lhs=0, rhs=1)))
+        for fact, accepted in ((bare, True), (equality, False)):
+            rule = ir.Rule(
+                eval_mode=ir.RuleEvalMode.SEMINAIVE,
+                kind=Oneof("rule", ir.RuleBody(query=[fact])),
+            )
+            for kind, payload in (
+                ("check", ir.Check(facts=[fact])),
+                ("prove", ir.Prove(facts=[fact])),
+                ("loop", ir.Loop(until=[fact])),
+                ("add_rules", ir.AddRules(rules=[rule])),
+                ("run", ir.Run(rulesets=[ir.RulesetSelection(
+                    kind=Oneof("ruleset", ir.Ruleset(rules=[rule])),
+                )])),
+            ):
+                program.commands = [ir.Command(kind=Oneof(kind, payload))]
+                with self.subTest(kind=kind, accepted=accepted):
+                    if accepted:
+                        validate(program)
+                    else:
+                        with self.assertRaises(ValidationError):
+                            validate(program)
 
     def test_reported_freeze_represents_empty_and_cyclic_classes_with_acyclic_nodes(self):
         sorts = [
@@ -108,6 +142,12 @@ class ExpressionTests(unittest.TestCase):
             {"commands": [action("term", 0)]},
             {"commands": [ir.Command(kind=Oneof("check", ir.Check(
                 facts=[ir.Fact(kind=Oneof("expr", 0))],
+            )))]},
+            {"commands": [ir.Command(kind=Oneof("prove", ir.Prove(
+                facts=[ir.Fact(kind=Oneof("expr", 0))],
+            )))]},
+            {"commands": [ir.Command(kind=Oneof("loop", ir.Loop(
+                until=[ir.Fact(kind=Oneof("expr", 0))],
             )))]},
             {"commands": [ir.Command(kind=Oneof("extract", ir.Extract(
                 roots=[0], variants=1, extractor=ir.Extractor.TREE,

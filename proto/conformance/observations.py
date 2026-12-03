@@ -20,6 +20,12 @@ def assert_snapshot(snapshot):
             value = parents[value]
         return value
 
+    def constructor_row(name, args):
+        for (callee, inputs), output in rows.items():
+            if (name, args) == (callee, tuple(map(canonical, inputs))):
+                return canonical(output)
+        return None
+
     def value(index):
         node = program.nodes[index]
         match node.WhichOneof("kind"):
@@ -31,11 +37,10 @@ def assert_snapshot(snapshot):
             case "call":
                 assert node.call.func in constructors
                 key = node.call.func, tuple(value(i) for i in node.call.args)
-                for (name, inputs), output in rows.items():
-                    if key == (name, tuple(canonical(arg) for arg in inputs)):
-                        return canonical(output)
-                output = ("row", len(rows))
-                rows[key] = output
+                output = constructor_row(*key)
+                if output is None:
+                    output = ("row", len(rows))
+                    rows[key] = output
                 return output
             case _:
                 raise AssertionError("unexpected expression in constant-folding snapshot")
@@ -76,7 +81,9 @@ def assert_snapshot(snapshot):
                         sets.append((tuple(value(i) for i in action.set.target.args), value(action.set.value)))
                     case "subsume":
                         assert action.subsume.func == "Add"
-                        subsumed.append(tuple(value(i) for i in action.subsume.args))
+                        args = tuple(value(i) for i in action.subsume.args)
+                        assert constructor_row("Add", args) is not None, "subsume precedes insertion"
+                        subsumed.append(args)
                     case _:
                         raise AssertionError("unexpected reconstruction action")
             case _:

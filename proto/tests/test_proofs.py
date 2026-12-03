@@ -324,6 +324,48 @@ class ProofSchemaTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate(response)
 
+    def test_nested_call_proof_uses_the_normalized_premise_count(self):
+        def fact(lhs, rhs):
+            return ir.Fact(kind=Oneof("eq", ir.Equality(lhs=lhs, rhs=rhs)))
+
+        # x = F(G(c)) is one authored occurrence. Native normalization can
+        # insert G(c) = _g and F(_g) = _f, then retain x = _f.
+        nodes = [ir.Node(sort_id=0, kind=Oneof("var", name)) for name in ("x", "c", "_g", "_f")]
+        nodes.extend([
+            ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="G", args=[1]))),
+            ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="F", args=[4]))),
+            ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="F", args=[2]))),
+        ])
+        rule = ir.Rule(
+            eval_mode=ir.RuleEvalMode.SEMINAIVE,
+            kind=Oneof("rule", ir.RuleBody(query=[fact(0, 5)])),
+        )
+        sorts = [ir.Sort(kind=Oneof("eq", "E"))]
+        validate(ir.Program(sorts=sorts, nodes=nodes, commands=[
+            ir.Command(kind=Oneof("add_rules", ir.AddRules(rules=[rule]))),
+        ]))
+        normalized = ir.Rule.from_binary(rule.to_binary())
+        normalized.kind.value.query = [fact(4, 2), fact(6, 3), fact(0, 3)]
+        step = ir.ProofRule(rule=0, premise_proofs=[0, 0, 0])
+        proof = ir.ProofResult(
+            terms=[ir.ProofTerm(kind=Oneof("var", "x"))],
+            proofs=[
+                ir.ProofStep(lhs=0, rhs=0, justification=Oneof("fiat", ir.Unit())),
+                ir.ProofStep(lhs=0, rhs=0, justification=Oneof("rule", step)),
+            ],
+            root=1,
+            rules=[normalized],
+        )
+        response = ir.RunProgramOutput(
+            sorts=sorts,
+            nodes=nodes,
+            outputs=[ir.CommandOutput(kind=Oneof("proof", proof), location=ir.CommandLocation(path=[0]))],
+        )
+        validate(response)
+        proof.rules = [rule]
+        with self.assertRaises(ValidationError):
+            validate(response)
+
     def test_proof_literals_reuse_scalar_values_and_reject_child_bearing_data(self):
         for payload in [
             Oneof("big_int", "1234567890123456789012345678901234567890"),
