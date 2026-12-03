@@ -8,10 +8,22 @@ def assert_snapshot(snapshot):
     assert cost_sort.WhichOneof("kind") == "primitive" and cost_sort.primitive.name == "i64"
     assert snapshot.options.seminaive
 
-    # This fixture uses only scalar data and acyclic constructor expressions.
-    # Either a scoped fresh or a grounded let can supply its class references.
+    # The fixture saves its default ruleset, then allocates all three classes
+    # before any row restoration, including classes with finite representatives.
+    addition, *anchors = program.commands[:4]
+    assert addition.WhichOneof("kind") == "add_rules"
+    assert addition.add_rules.name == ""
+    assert len(addition.add_rules.rules) == 1 and addition.add_rules.rules[0].name == "fold"
     parents = {}
     locals_ = {}
+    assert len(anchors) == 3
+    for command in anchors:
+        assert command.WhichOneof("kind") == "action"
+        assert command.action.WhichOneof("kind") == "fresh", "expected complete Fresh prefix"
+        fresh = command.action.fresh
+        assert fresh.name not in locals_
+        assert program.sorts[fresh.sort_id].eq == "Math"
+        locals_[fresh.name] = ("fresh", fresh.name)
     constructors = {declaration.name for declaration in program.constructors}
     rows = {}
 
@@ -48,11 +60,8 @@ def assert_snapshot(snapshot):
     assignments = {}
     sets = []
     subsumed = []
-    additions = []
-    for command in program.commands:
+    for command in program.commands[4:]:
         match command.WhichOneof("kind"):
-            case "add_rules":
-                additions.append(command.add_rules)
             case "let":
                 binding = program.nodes[command.let.binding]
                 assert binding.WhichOneof("kind") == "binding"
@@ -61,13 +70,6 @@ def assert_snapshot(snapshot):
             case "action":
                 action = command.action
                 match action.WhichOneof("kind"):
-                    case "fresh":
-                        assert action.fresh.name not in locals_
-                        assert program.sorts[action.fresh.sort_id].eq == "Math"
-                        locals_[action.fresh.name] = ("fresh", action.fresh.name)
-                    case "let":
-                        assert action.let.name not in locals_
-                        locals_[action.let.name] = value(action.let.value)
                     case "term":
                         value(action.term)
                     case "union":
@@ -89,8 +91,6 @@ def assert_snapshot(snapshot):
             case _:
                 raise AssertionError("unexpected reconstruction command")
 
-    assert len(additions) == 1 and additions[0].name == ""
-    assert len(additions[0].rules) == 1 and additions[0].rules[0].name == "fold"
     assert set(assignments) == {"sum"}
     root = canonical(assignments["sum"])
     assert len(rows) == 4

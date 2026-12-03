@@ -363,6 +363,16 @@ class OrderingTests(unittest.TestCase):
         self.assertEqual(frames["late_run"].program.commands[0].run.rulesets[0].name, "reject")
         self.assertEqual(frames["error"].error.context.commands[0].add_rules.name, "reject")
 
+    def test_snapshot_rejects_allocating_a_class_after_row_restoration(self):
+        export = example_frames()["snapshot"].output.outputs[0].snapshot
+        commands = export.program.commands
+        late_anchor = type(commands[3])()
+        late_anchor.CopyFrom(commands[3])
+        del commands[3]
+        commands.insert(4, late_anchor)
+        with self.assertRaisesRegex(AssertionError, "expected complete Fresh prefix"):
+            assert_snapshot(export)
+
     def test_snapshot_rejects_subsumption_before_the_row_exists(self):
         frame = example_frames()["snapshot"]
         export = frame.output.outputs[0].snapshot
