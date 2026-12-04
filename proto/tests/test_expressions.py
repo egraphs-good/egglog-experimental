@@ -88,6 +88,85 @@ class ExpressionTests(unittest.TestCase):
                         with self.assertRaises(ValidationError):
                             validate(program)
 
+    def test_row_addresses_require_call_nodes_with_the_declared_result_sort(self):
+        program = ir.Program(
+            sorts=[
+                ir.Sort(kind=Oneof("eq", "E")),
+                ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="i64"))),
+                ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="Unit"))),
+            ],
+            constructors=[ir.Constructor(name="C", output=0)],
+            functions=[ir.Function(name="F", output=1)],
+            relations=[ir.Relation(name="R")],
+            nodes=[
+                ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="C"))),
+                ir.Node(sort_id=1, kind=Oneof("call", ir.Call(func="F"))),
+                ir.Node(sort_id=2, kind=Oneof("call", ir.Call(func="R"))),
+                ir.Node(sort_id=1, kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 0)))),
+                ir.Node(sort_id=1, kind=Oneof("call", ir.Call(func="C"))),
+                ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="F"))),
+                ir.Node(sort_id=1, kind=Oneof("call", ir.Call(func="R"))),
+            ],
+        )
+        for kind, make, valid, invalid in (
+            ("delete", int, [0, 1, 2], [3, 4, 6, 7]),
+            ("subsume", int, [0], [1, 2, 3, 4, 7]),
+            ("set", lambda target: ir.Set(target=target, value=3), [1], [0, 2, 3, 5, 7]),
+            ("set_cost", lambda target: ir.SetCost(target=target, cost=3), [0], [1, 2, 3, 4, 7]),
+        ):
+            for target in valid + invalid:
+                item = ir.Action(kind=Oneof(kind, make(target)))
+                rule = ir.Rule(
+                    name="r", eval_mode=ir.RuleEvalMode.SEMINAIVE,
+                    kind=Oneof("rule", ir.RuleBody(actions=[item])),
+                )
+                for command in (
+                    ir.Command(kind=Oneof("action", item)),
+                    ir.Command(kind=Oneof("add_rules", ir.AddRules(name="rs", rules=[rule]))),
+                ):
+                    with self.subTest(kind=kind, target=target, command=command.kind.field):
+                        program.commands = [command]
+                        if target in valid:
+                            decoded = ir.Program.from_binary(program.to_binary())
+                            validate(decoded)
+                            self.assertEqual(decoded, program)
+                        else:
+                            with self.assertRaises(ValidationError):
+                                validate(program)
+        for item in [ir.Set(value=0), ir.SetCost(cost=0)]:
+            with self.assertRaises(ValidationError):
+                validate(item)
+
+    def test_get_cost_addresses_a_constructor_and_preserves_zero(self):
+        sorts = [
+            ir.Sort(kind=Oneof("eq", "E")),
+            ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="i64"))),
+        ]
+        nodes = [
+            ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="C"))),
+            ir.Node(sort_id=1, kind=Oneof("var", "cost")),
+            ir.Node(sort_id=1, kind=Oneof("call", ir.Call(func="C"))),
+        ]
+        for target in (0, 1, 2, 4):
+            read = ir.Node(sort_id=1, kind=Oneof("get_cost", target))
+            program = ir.Program(
+                sorts=sorts, nodes=[*nodes, read],
+                constructors=[ir.Constructor(name="C", output=0)],
+            )
+            output = ir.RunProgramOutput(sorts=sorts, nodes=[*nodes, read])
+            with self.subTest(target=target):
+                if target == 0:
+                    for value in (program, output):
+                        decoded = type(value).from_binary(value.to_binary())
+                        validate(decoded)
+                        self.assertEqual(decoded.nodes[-1].kind, Oneof("get_cost", 0))
+                else:
+                    with self.assertRaises(ValidationError):
+                        validate(program)
+                    if target != 2:  # Calls in an output may resolve outside this message.
+                        with self.assertRaises(ValidationError):
+                            validate(output)
+
     def test_reported_freeze_represents_empty_and_cyclic_classes_with_acyclic_nodes(self):
         sorts = [
             ir.Sort(kind=Oneof("eq", "E")),
@@ -102,8 +181,8 @@ class ExpressionTests(unittest.TestCase):
             ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="Pack", args=[1]))),
             ir.Node(sort_id=1, kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 0)))),
             ir.Node(sort_id=0, kind=Oneof("binding", "root")),
+            ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="f", args=[0]))),
         ]
-        pack = ir.Call(func="Pack", args=[1])
         snapshot = ir.EGraphSnapshot(
             options=ir.EGraphOptions(cost_sort=1),
             program=ir.Program(
@@ -116,9 +195,9 @@ class ExpressionTests(unittest.TestCase):
                     for name in ("empty_0", "empty_1", "loop")
                 ] + [
                     action("union", ir.Equality(lhs=0, rhs=2)),
-                    action("set", ir.Set(target=ir.Call(func="f", args=[0]), value=0)),
-                    action("set_cost", ir.SetCost(target=pack, cost=3)),
-                    action("subsume", pack),
+                    action("set", ir.Set(target=5, value=0)),
+                    action("set_cost", ir.SetCost(target=2, cost=3)),
+                    action("subsume", 2),
                     ir.Command(kind=Oneof("let", ir.Let(binding=4, value=0))),
                 ],
             ),

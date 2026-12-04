@@ -85,11 +85,15 @@ def normalize(program):
         kind = node.WhichOneof("kind")
         if not node.HasField("sort_id"):
             raise UnsupportedProgram("node sort_id must be explicit")
+        if kind == "get_cost" and (
+            node.get_cost >= index or not program.nodes[node.get_cost].HasField("call")
+        ):
+            raise UnsupportedProgram("get_cost needs a preceding Call target")
         if kind == "call" and any(child >= index for child in node.call.args):
             raise UnsupportedProgram("expression children must precede their parent")
         if kind == "primitive_value" and node.primitive_value.WhichOneof("value") not in scalar_kinds:
             raise UnsupportedProgram("only scalar primitive values are supported")
-        if kind not in {"var", "binding", "call", "primitive_value"}:
+        if kind not in {"var", "binding", "call", "get_cost", "primitive_value"}:
             raise UnsupportedProgram(f"node kind: {kind}")
 
     def node_ref(index):
@@ -101,15 +105,20 @@ def normalize(program):
             if current in node_ids:
                 continue
             source = program.nodes[current]
-            if source.WhichOneof("kind") == "call" and not children_scheduled:
-                pending.append((current, True))
-                pending.extend((child, False) for child in reversed(source.call.args) if child not in node_ids)
-                continue
+            if not children_scheduled:
+                kind = source.WhichOneof("kind")
+                children = source.call.args if kind == "call" else [source.get_cost] if kind == "get_cost" else ()
+                if children:
+                    pending.append((current, True))
+                    pending.extend((child, False) for child in reversed(children) if child not in node_ids)
+                    continue
             node = type(source)()
             node.CopyFrom(source)
             node.sort_id = sort_ref(node.sort_id)
             if node.WhichOneof("kind") == "call":
                 node.call.args[:] = [node_ids[child] for child in node.call.args]
+            elif node.HasField("get_cost"):
+                node.get_cost = node_ids[node.get_cost]
             # Canonical child and sort indices make this a shallow key even for
             # a deep DAG. Oneof selection and optional field presence survive.
             key = node.SerializeToString(deterministic=True)
@@ -119,8 +128,10 @@ def normalize(program):
             node_ids[current] = structural_ids[key]
         return node_ids[index]
 
-    def call_refs(call):
-        call.args[:] = [node_ref(index) for index in call.args]
+    def row_target(index):
+        if not 0 <= index < len(program.nodes) or not program.nodes[index].HasField("call"):
+            raise UnsupportedProgram("row target must index a Call node")
+        return node_ref(index)
 
     def equality_refs(equality):
         if not equality.HasField("lhs") or not equality.HasField("rhs"):
@@ -145,10 +156,10 @@ def normalize(program):
         elif kind == "set":
             if not action.set.HasField("target") or not action.set.HasField("value"):
                 raise UnsupportedProgram("incomplete Set")
-            call_refs(action.set.target)
+            action.set.target = row_target(action.set.target)
             action.set.value = node_ref(action.set.value)
         elif kind in {"delete", "subsume"}:
-            call_refs(getattr(action, kind))
+            setattr(action, kind, row_target(getattr(action, kind)))
         elif kind == "union":
             equality_refs(action.union)
         elif kind == "let":
@@ -162,7 +173,7 @@ def normalize(program):
         elif kind == "set_cost":
             if not action.set_cost.HasField("target") or not action.set_cost.HasField("cost"):
                 raise UnsupportedProgram("incomplete SetCost")
-            call_refs(action.set_cost.target)
+            action.set_cost.target = row_target(action.set_cost.target)
             action.set_cost.cost = node_ref(action.set_cost.cost)
         else:
             raise UnsupportedProgram(f"action kind: {kind}")

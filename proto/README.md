@@ -117,14 +117,22 @@ structural signature matches.
 carry opaque bytes and explicit child references. Computation uses `Call` or
 intrinsic `Apply{function,args}`. There is no public application primitive;
 frontends can wrap Apply in deferred code for first-class callbacks.
+Container variants enumerate the canonical formed representations in the
+schema. Every frontend can handle them by variant, without a convention
+about which calls stand for data. A call can evaluate to the same value.
+When authored in an input expression, a container payload still evaluates
+its children in order, with each map key before its value. The Maybe variant
+is an egglog-experimental extension.
 
 Node sharing compresses the wire representation. Each evaluated use behaves
 like its own copy of the subtree, including reads, effects and failures.
-Use `Action.let` with `Node.var` to evaluate once and reuse the value. Row
-addresses for Set, Delete and Subsume evaluate their arguments left-to-right
-without calling the addressed table. Set evaluates the value after its target
-arguments. SetCost performs its constructor lookup or insertion before it
-evaluates the cost. Queries retain the order and duplicates of authored
+Use `Action.let` with `Node.var` to evaluate once and reuse the value. Set,
+Delete, Subsume, SetCost and GetCost address a `Node.call` by its index. The
+address node has the callable's result sort, including Unit for a relation.
+Set, Delete, Subsume and GetCost evaluate the address arguments left-to-right
+without evaluating the call itself. Set then evaluates the value. SetCost
+evaluates the arguments, ensures the constructor row, then evaluates the
+cost. The five former inline Call fields have reserved wire tags. Queries retain the order and duplicates of authored
 `Fact` occurrences. An equality fact tests two operands. `Action.union`
 merges two values of the same nominal equality sort.
 

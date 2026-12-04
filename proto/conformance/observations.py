@@ -79,11 +79,13 @@ def assert_snapshot(snapshot):
                         if left != right:
                             parents[right] = left
                     case "set":
-                        assert action.set.target.func == "value"
-                        sets.append((tuple(value(i) for i in action.set.target.args), value(action.set.value)))
+                        target = program.nodes[action.set.target].call
+                        assert target.func == "value"
+                        sets.append((tuple(value(i) for i in target.args), value(action.set.value)))
                     case "subsume":
-                        assert action.subsume.func == "Add"
-                        args = tuple(value(i) for i in action.subsume.args)
+                        target = program.nodes[action.subsume].call
+                        assert target.func == "Add"
+                        args = tuple(value(i) for i in target.args)
                         assert constructor_row("Add", args) is not None, "subsume precedes insertion"
                         subsumed.append(args)
                     case _:

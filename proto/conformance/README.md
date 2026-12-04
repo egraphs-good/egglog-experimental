@@ -36,12 +36,11 @@ make proto-gen
 uv run --locked python -m unittest discover -s proto/conformance
 ```
 
-The expected TextProto comes from the public histories recorded by the Source,
-Python and typed Rust versions of the worked example. Each history contains 23
-nodes. The 17-node canonical fixture shares the three `sum` references, the
-two `i64(5)` leaves, and the repeated calls to `Num(a)`, `Num(b)` and `a + b`.
-The worked-fixture tests also parse the raw request and response frames and
-check their extraction and snapshot references.
+The worked TextProto fixtures use call node IDs for row addresses. The
+request has 25 nodes and its 18-node normalized form shares the three
+`sum` references, repeated scalar leaves, and equal calls across value and
+address positions. The fixture tests parse the request and response frames
+and check extraction and snapshot references.
 
 The end-to-end check requires the matching Python and experimental integration
 branches; the schema-only branch supports the normalizer tests on its own.

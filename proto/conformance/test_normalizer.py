@@ -105,17 +105,47 @@ class OrderingTests(unittest.TestCase):
         program = fixture()
         body = program.commands[0].add_rules.rules[0].rule
         program.nodes.add().CopyFrom(program.nodes[1])
-        for value in (1, len(program.nodes) - 1):
-            action = body.actions.add()
-            action.set.target.func = "value"
-            action.set.target.args.append(3)
-            action.set.value = value
+        copied_value = len(program.nodes) - 1
+        target = len(program.nodes)
+        call = program.nodes.add(sort_id=1).call
+        call.func = "value"
+        call.args.append(3)
+        for value in (1, copied_value):
+            body.actions.add().set.target = target
+            body.actions[-1].set.value = value
         program.functions.add(name="value", inputs=[0], output=1)
         normalized = normalize(program)
         actions = normalized.commands[0].add_rules.rules[0].rule.actions
         self.assertEqual([action.WhichOneof("kind") for action in actions], ["union", "set", "set"])
         self.assertEqual(actions[1], actions[2])
         self.assertEqual(normalized.nodes[actions[1].set.value].primitive_value.i64, 5)
+
+    def test_row_targets_and_cost_read_relocate_to_shared_call(self):
+        program = text_format.Parse('''
+            sorts { primitive { name: "i64" } } sorts { eq: "E" }
+            nodes { sort_id: 0 primitive_value { i64: 0 } }
+            nodes { sort_id: 1 call { func: "C" } }
+            nodes { sort_id: 1 call { func: "C" } }
+            nodes { sort_id: 0 get_cost: 2 }
+            commands { action { subsume: 1 } }
+            commands { action { set_cost { target: 2 cost: 0 } } }
+            commands { action { delete: 2 } }
+            commands { extract { roots: 3 variants: 1 extractor: EXTRACTOR_TREE } }
+        ''', Program())
+        normalized = normalize(program)
+        subsume, set_cost, delete, extract = normalized.commands
+        self.assertEqual(subsume.action.subsume, 0)
+        self.assertEqual(set_cost.action.set_cost.target, 0)
+        self.assertEqual(delete.action.delete, 0)
+        self.assertEqual(normalized.nodes[extract.extract.roots[0]].get_cost, 0)
+        self.assertEqual(normalize(normalized), normalized)
+        program.commands[0].action.subsume = 0
+        with self.assertRaisesRegex(UnsupportedProgram, "row target must index a Call node"):
+            normalize(program)
+        program.commands[0].action.subsume = 1
+        program.nodes[3].get_cost = 3
+        with self.assertRaisesRegex(UnsupportedProgram, "get_cost needs a preceding Call target"):
+            normalize(program)
 
     def test_rejects_forward_edges_and_self_edges_even_on_unreferenced_nodes(self):
         for child in (5, 6):
@@ -343,10 +373,10 @@ class OrderingTests(unittest.TestCase):
             sdk_type = getattr(generated, message.DESCRIPTOR.name)
             validate(sdk_type.from_binary(message.SerializeToString()))
         request = frames["run"].program
-        self.assertEqual(len(request.nodes), 23)
+        self.assertEqual(len(request.nodes), 25)
         request.commands.extend(frames["freeze"].program.commands)
         expected = text_format.Parse((HERE / "constant-folding.expected.textproto").read_text(), Program())
-        self.assertEqual(len(expected.nodes), 17)
+        self.assertEqual(len(expected.nodes), 18)
         self.assertEqual(normalize(request), expected)
         self.assertEqual(normalize(expected), expected)
         run, extraction = frames["report"], frames["extraction"]
@@ -401,8 +431,6 @@ class OrderingTests(unittest.TestCase):
         unions[1].lhs, unions[1].rhs = first_anchor, second_anchor
         add = export.program.nodes[unions[3].rhs].call
         add.args[1] = unanchored_row
-        subsume = next(c.action.subsume for c in commands if c.action.HasField("subsume"))
-        subsume.args[1] = unanchored_row
         with self.assertRaisesRegex(AssertionError, "one Fresh anchor per class"):
             assert_snapshot(export)
 

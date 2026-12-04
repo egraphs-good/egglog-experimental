@@ -71,7 +71,7 @@ message Program {
       "this.nodes.all(n, "
       "(has(n.apply) ? [n.apply.function] + n.apply.args : "
       "has(n.call) ? n.call.args : "
-      "has(n.get_cost) ? n.get_cost.args : "
+      "has(n.get_cost) ? [n.get_cost] : "
       "has(n.primitive_value) ? [n.primitive_value].map(v, "
       "has(v.lambda) ? v.lambda.captures + [v.lambda.body] : "
       "has(v.partial_call) ? v.partial_call.args : "
@@ -81,7 +81,12 @@ message Program {
       "has(v.pair) ? [v.pair.first, v.pair.second] : "
       "has(v.maybe) && has(v.maybe.value) ? [v.maybe.value] : "
       "has(v.custom) ? v.custom.args : [])[0] : [])"
-      ".all(i, i < uint(size(this.nodes))))"
+      ".all(i, i < uint(size(this.nodes))) && "
+      "(!has(n.get_cost) || [this.nodes[int(n.get_cost)]].all(t, has(t.call) && "
+      "!this.functions.exists(d, d.name == t.call.func) && "
+      "!this.relations.exists(d, d.name == t.call.func) && "
+      "!this.user_defined_primitives.exists(d, d.name == t.call.func) && "
+      "this.constructors.all(d, d.name != t.call.func || d.output == t.sort_id))))"
   };
   // Nested command roots and structural sort equivalence remain normative.
   option (buf.validate.message).cel = {
@@ -141,15 +146,25 @@ message Program {
       "this.commands.all(c, (!has(c.action) || "
       "[c.action].all(a, (has(a.term) ? [a.term]"
       " : has(a.set)"
-      " ? a.set.target.args + [a.set.value]"
-      " : has(a.delete) ? a.delete.args"
-      " : has(a.subsume) ? a.subsume.args"
+      " ? [a.set.target, a.set.value]"
+      " : has(a.delete) ? [a.delete]"
+      " : has(a.subsume) ? [a.subsume]"
       " : has(a.set_cost)"
-      " ? a.set_cost.target.args + [a.set_cost.cost]"
+      " ? [a.set_cost.target, a.set_cost.cost]"
       " : has(a.union)"
       " ? [a.union.lhs, a.union.rhs]"
       " : has(a.let) ? [a.let.value] : [])"
       ".all(i, i < uint(size(this.nodes)))"
+      " && (has(a.set) ? [a.set.target] : has(a.set_cost) ? [a.set_cost.target] : "
+      "has(a.subsume) ? [a.subsume] : has(a.delete) ? [a.delete] : []).all(i, "
+      "has(this.nodes[int(i)].call) && [this.nodes[int(i)]].all(n, "
+      "n.sort_id < uint(size(this.sorts)) && "
+      "this.functions.all(d, d.name != n.call.func || ((has(a.set) || has(a.delete)) && d.output == n.sort_id)) && "
+      "this.constructors.all(d, d.name != n.call.func || (!has(a.set) && d.output == n.sort_id)) && "
+      "this.relations.all(d, d.name != n.call.func || (has(a.delete) && "
+      "has(this.sorts[int(n.sort_id)].primitive) && this.sorts[int(n.sort_id)].primitive.name == 'Unit' && "
+      "size(this.sorts[int(n.sort_id)].primitive.args) == 0)) && "
+      "!this.user_defined_primitives.exists(d, d.name == n.call.func)))"
       " && (!has(a.union) || [this.nodes[int(a.union.lhs)].sort_id].all(sort, sort == this.nodes[int(a.union.rhs)].sort_id"
       " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
       " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq))))) && "
@@ -178,15 +193,25 @@ message Program {
       "!this.relations.exists(d, d.name == this.nodes[int(i)].call.func))))"
       " && r.rule.actions.all(a, (has(a.term) ? [a.term]"
       " : has(a.set)"
-      " ? a.set.target.args + [a.set.value]"
-      " : has(a.delete) ? a.delete.args"
-      " : has(a.subsume) ? a.subsume.args"
+      " ? [a.set.target, a.set.value]"
+      " : has(a.delete) ? [a.delete]"
+      " : has(a.subsume) ? [a.subsume]"
       " : has(a.set_cost)"
-      " ? a.set_cost.target.args + [a.set_cost.cost]"
+      " ? [a.set_cost.target, a.set_cost.cost]"
       " : has(a.union)"
       " ? [a.union.lhs, a.union.rhs]"
       " : has(a.let) ? [a.let.value] : [])"
       ".all(i, i < uint(size(this.nodes)))"
+      " && (has(a.set) ? [a.set.target] : has(a.set_cost) ? [a.set_cost.target] : "
+      "has(a.subsume) ? [a.subsume] : has(a.delete) ? [a.delete] : []).all(i, "
+      "has(this.nodes[int(i)].call) && [this.nodes[int(i)]].all(n, "
+      "n.sort_id < uint(size(this.sorts)) && "
+      "this.functions.all(d, d.name != n.call.func || ((has(a.set) || has(a.delete)) && d.output == n.sort_id)) && "
+      "this.constructors.all(d, d.name != n.call.func || (!has(a.set) && d.output == n.sort_id)) && "
+      "this.relations.all(d, d.name != n.call.func || (has(a.delete) && "
+      "has(this.sorts[int(n.sort_id)].primitive) && this.sorts[int(n.sort_id)].primitive.name == 'Unit' && "
+      "size(this.sorts[int(n.sort_id)].primitive.args) == 0)) && "
+      "!this.user_defined_primitives.exists(d, d.name == n.call.func)))"
       " && (!has(a.union) || [this.nodes[int(a.union.lhs)].sort_id].all(sort, sort == this.nodes[int(a.union.rhs)].sort_id"
       " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
       " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq))))))"
@@ -209,7 +234,6 @@ message Program {
       "this.nodes.all(n, "
       "(has(n.apply) ? [n.apply.function] + n.apply.args : "
       "has(n.call) ? n.call.args : "
-      "has(n.get_cost) ? n.get_cost.args : "
       "has(n.primitive_value) ? [n.primitive_value].map(v, "
       "has(v.lambda) ? v.lambda.captures + [v.lambda.body] : "
       "has(v.partial_call) ? v.partial_call.args : "
@@ -349,7 +373,7 @@ message FuncSort {
 // CEL does not propagate these contexts or check binding and effects.
 message Node {
   optional uint32 sort_id = 1 [(buf.validate.field).required = true]; // index into the enclosing sorts
-  reserved 7;
+  reserved 7, 9;
   reserved "eq";
 
   oneof kind {
@@ -380,7 +404,7 @@ message Node {
     // absence fails with RUNTIME_FAILURE. This requires a read-capable context,
     // so is invalid in SEMINAIVE actions or Pure/Write code. Args inherit the use's
     // context/binder. Not inert data; saved code may use it under these rules.
-    Call get_cost = 9;
+    uint32 get_cost = 12; // index of the addressed Node.call in the enclosing nodes
   }
 }
 
@@ -405,7 +429,10 @@ message Fact {
 }
 
 // A callable name and positional arguments. The enclosing field determines
-// whether it is an application, row address, cost read, or partial application.
+// whether it is a complete call or a partial application. Row-address fields
+// refer to complete Node.call entries by index. The addressed node still has
+// the callable result sort (Unit for relations), not the sort of the enclosing
+// operation. Match the target kind and argument sorts against its signature.
 // The callable is declared in the enclosing payload,
 // already installed on the handle, or implicitly provided by the host.
 // The name identifies one callable across installed and ambient definitions;
@@ -481,6 +508,11 @@ message Lambda {
 // require their named unary applications; Map and Pair require their named
 // binary applications. Lambda and partial_call require FuncSort. Other backend
 // values use CustomValue rather than overloading these family names.
+// The container arms enumerate the canonical formed representations directly
+// for every frontend. A Call represents computation. It may evaluate to an
+// equal container, but its syntax is not the container's data representation.
+// Children of a container payload in an input expression still evaluate in
+// order, with each map entry's key evaluated before its value.
 message PrimitiveValue {
   oneof value {
     option (buf.validate.oneof).required = true;
@@ -499,6 +531,7 @@ message PrimitiveValue {
     ValueList multiset = 11;
     MapValue map = 12;
     PairValue pair = 13;
+    // Egglog-experimental extension arm.
     MaybeValue maybe = 14;
     Lambda lambda = 15;
     // A named function value with its leading arguments bound (possibly none),
@@ -614,6 +647,8 @@ message Unit {}
 // locals. Fail does not introduce a binder. Command.let may copy a local into
 // a global slot. Queries and saved code do not capture command-list locals.
 message Action {
+  reserved 3, 7;
+
   oneof kind {
     option (buf.validate.oneof).required = true;
 
@@ -625,11 +660,11 @@ message Action {
 
     // Delete a Constructor, Function or Relation row without constructing it.
     // Deleting a constructor row also deletes its per-row cost annotation.
-    Call delete = 3;
+    uint32 delete = 11; // index of the addressed Node.call
 
     // Subsume only a Constructor row without constructing it, retaining its
     // row and cost annotation. Function and Relation targets are invalid.
-    Call subsume = 7;
+    uint32 subsume = 12; // index of the addressed Node.call
     string panic = 4;
     SetCost set_cost = 5;
 
@@ -659,7 +694,9 @@ message ActionLet {
 // The target addresses a row without evaluating that lookup. The row need
 // not already exist.
 message Set {
-  Call target = 1 [(buf.validate.field).required = true];
+  reserved 1;
+
+  optional uint32 target = 3 [(buf.validate.field).required = true]; // index of the addressed Node.call
   optional uint32 value = 2 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
 }
 
@@ -679,7 +716,9 @@ message Set {
 // Constructor targets are valid; Functions, Relations and primitives have no
 // per-row costs. Deleting a target row deletes its annotation as well.
 message SetCost {
-  Call target = 1 [(buf.validate.field).required = true];
+  reserved 1;
+
+  optional uint32 target = 3 [(buf.validate.field).required = true]; // index of the addressed Node.call
 
   // An expression yielding a value of C, not necessarily a literal integer:
   // `(set-cost (Num x) (+ (* x 100) 5))`.
@@ -1568,7 +1607,7 @@ message RunProgramOutput {
       "this.nodes.all(n, "
       "(has(n.apply) ? [n.apply.function] + n.apply.args : "
       "has(n.call) ? n.call.args : "
-      "has(n.get_cost) ? n.get_cost.args : "
+      "has(n.get_cost) ? [n.get_cost] : "
       "has(n.primitive_value) ? [n.primitive_value].map(v, "
       "has(v.lambda) ? v.lambda.captures + [v.lambda.body] : "
       "has(v.partial_call) ? v.partial_call.args : "
@@ -1578,7 +1617,8 @@ message RunProgramOutput {
       "has(v.pair) ? [v.pair.first, v.pair.second] : "
       "has(v.maybe) && has(v.maybe.value) ? [v.maybe.value] : "
       "has(v.custom) ? v.custom.args : [])[0] : [])"
-      ".all(i, i < uint(size(this.nodes))))"
+      ".all(i, i < uint(size(this.nodes))) && "
+      "(!has(n.get_cost) || has(this.nodes[int(n.get_cost)].call)))"
   };
   option (buf.validate.message).cel = {
     id: "run_program_output.sort_refs_in_range"
@@ -1625,15 +1665,17 @@ message RunProgramOutput {
       ".all(i, i < uint(size(this.nodes))))"
       " && r.rule.actions.all(a, (has(a.term) ? [a.term]"
       " : has(a.set)"
-      " ? a.set.target.args + [a.set.value]"
-      " : has(a.delete) ? a.delete.args"
-      " : has(a.subsume) ? a.subsume.args"
+      " ? [a.set.target, a.set.value]"
+      " : has(a.delete) ? [a.delete]"
+      " : has(a.subsume) ? [a.subsume]"
       " : has(a.set_cost)"
-      " ? a.set_cost.target.args + [a.set_cost.cost]"
+      " ? [a.set_cost.target, a.set_cost.cost]"
       " : has(a.union)"
       " ? [a.union.lhs, a.union.rhs]"
       " : has(a.let) ? [a.let.value] : [])"
       ".all(i, i < uint(size(this.nodes)))"
+      " && (has(a.set) ? [a.set.target] : has(a.set_cost) ? [a.set_cost.target] : "
+      "has(a.subsume) ? [a.subsume] : has(a.delete) ? [a.delete] : []).all(i, has(this.nodes[int(i)].call))"
       " && (!has(a.union) || [this.nodes[int(a.union.lhs)].sort_id].all(sort, sort == this.nodes[int(a.union.rhs)].sort_id"
       " && sort < uint(size(this.sorts)) && has(this.sorts[int(sort)].eq)))"
       " && (!has(a.fresh) || (a.fresh.sort_id < uint(size(this.sorts)) && has(this.sorts[int(a.fresh.sort_id)].eq)))))))"

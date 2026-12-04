@@ -74,6 +74,8 @@ program {
   nodes { sort_id: 1 call { func: "value" args: 17 } }
   nodes { sort_id: 1 primitive_value { i64: 5 } }
   nodes { sort_id: 0 binding: "sum" }
+  nodes { sort_id: 1 call { func: "value" args: 6 } }
+  nodes { sort_id: 0 call { func: "Add" args: 15 args: 16 } }
   sorts { eq: "Math" }
   sorts { primitive { name: "i64" } }
   constructors { name: "Num" inputs: 1 }
@@ -84,8 +86,8 @@ program {
       rules {
         rule {
           actions { union { lhs: 6 rhs: 13 } }
-          actions { set { target { func: "value" args: 6 } value: 14 } }
-          actions { subsume { func: "Add" args: 15 args: 16 } }
+          actions { set { target: 23 value: 14 } }
+          actions { subsume: 24 }
           query { eq { lhs: 6 rhs: 11 } }
         }
         name: "fold"
@@ -172,6 +174,9 @@ output {
         nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 12 args: 14 } }
         nodes { sort_id: 0 call { func: "Num" args: 12 } }
         nodes { sort_id: 0 call { func: "Num" args: 14 } }
+        nodes { sort_id: 1 call { func: "value" args: 11 } }
+        nodes { sort_id: 0 call { func: "Add" args: 20 args: 21 } }
+        nodes { sort_id: 1 call { func: "value" args: 3 } }
         sorts { eq: "Math" }
         sorts { primitive { name: "i64" } }
         constructors { name: "Num" inputs: 1 }
@@ -181,8 +186,8 @@ output {
             rules {
               rule {
                 actions { union { lhs: 11 rhs: 18 } }
-                actions { set { target { func: "value" args: 11 } value: 19 } }
-                actions { subsume { func: "Add" args: 20 args: 21 } }
+                actions { set { target: 22 value: 19 } }
+                actions { subsume: 23 }
                 query { eq { lhs: 11 rhs: 16 } }
               }
               name: "fold"
@@ -197,8 +202,8 @@ output {
         commands { action { union { lhs: 2 rhs: 7 } } }
         commands { action { union { lhs: 3 rhs: 9 } } }
         commands { action { union { lhs: 3 rhs: 10 } } }
-        commands { action { set { target { func: "value" args: 3 } value: 8 } } }
-        commands { action { subsume { func: "Add" args: 1 args: 2 } } }
+        commands { action { set { target: 24 value: 8 } } }
+        commands { action { subsume: 10 } }
         commands { let { binding: 0 value: 3 } }
         functions { name: "value" inputs: 0 output: 1 }
       }

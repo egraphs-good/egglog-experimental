@@ -87,6 +87,13 @@ nodes {
 }
 nodes {
   sort_id: 1
+  call {
+    func: "value"
+    args: 6
+  }
+}
+nodes {
+  sort_id: 1
   primitive_value {
     i64: 5
   }
@@ -95,7 +102,7 @@ nodes {
   sort_id: 0
   call {
     func: "Num"
-    args: 14
+    args: 15
   }
 }
 nodes {
@@ -140,19 +147,12 @@ commands {
         }
         actions {
           set {
-            target {
-              func: "value"
-              args: 6
-            }
             value: 12
+            target: 14
           }
         }
         actions {
-          subsume {
-            func: "Add"
-            args: 8
-            args: 10
-          }
+          subsume: 11
         }
         query {
           eq {
@@ -178,13 +178,13 @@ commands {
     facts {
       eq {
         lhs: 0
-        rhs: 15
+        rhs: 16
       }
     }
     facts {
       eq {
-        lhs: 16
-        rhs: 14
+        lhs: 17
+        rhs: 15
       }
     }
   }
