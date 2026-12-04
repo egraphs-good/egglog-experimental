@@ -373,6 +373,39 @@ class OrderingTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "expected complete Fresh prefix"):
             assert_snapshot(export)
 
+    def test_snapshot_rejects_an_extra_late_fresh(self):
+        export = example_frames()["snapshot"].output.outputs[0].snapshot
+        commands = export.program.commands
+        late = commands.add()
+        late.CopyFrom(commands[3])
+        late.action.fresh.name = "extra"
+        with self.assertRaisesRegex(AssertionError, "unexpected reconstruction action"):
+            assert_snapshot(export)
+
+    def test_snapshot_rejects_duplicate_fresh_names(self):
+        export = example_frames()["snapshot"].output.outputs[0].snapshot
+        commands = export.program.commands
+        commands[2].action.fresh.name = commands[1].action.fresh.name
+        with self.assertRaisesRegex(AssertionError, "duplicate Fresh name"):
+            assert_snapshot(export)
+
+    def test_snapshot_rejects_aliasing_two_anchors(self):
+        export = example_frames()["snapshot"].output.outputs[0].snapshot
+        commands = export.program.commands
+        # Alias the second anchor to the first and use Num(3) directly for
+        # its former row references. The rows and outputs still describe
+        # three classes, but one class has no anchor.
+        unions = [c.action.union for c in commands if c.action.HasField("union")]
+        first_anchor, second_anchor = unions[0].lhs, unions[1].lhs
+        unanchored_row = unions[1].rhs
+        unions[1].lhs, unions[1].rhs = first_anchor, second_anchor
+        add = export.program.nodes[unions[3].rhs].call
+        add.args[1] = unanchored_row
+        subsume = next(c.action.subsume for c in commands if c.action.HasField("subsume"))
+        subsume.args[1] = unanchored_row
+        with self.assertRaisesRegex(AssertionError, "one Fresh anchor per class"):
+            assert_snapshot(export)
+
     def test_snapshot_rejects_subsumption_before_the_row_exists(self):
         frame = example_frames()["snapshot"]
         export = frame.output.outputs[0].snapshot

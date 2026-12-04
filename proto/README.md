@@ -96,7 +96,7 @@ Each node carries an explicit sort index, including zero. Older producers
 that relied on the implicit zero default must regenerate their SDK and emit
 `sort_id: 0` explicitly. Keep one entry per
 distinct sort and place expression children before their parent, even in
-deferred code. Indices support sharing within a message and require no shared
+deferred code. The adapter verifies node bounds in nested commands. Indices support sharing within a message and require no shared
 memory between frontend and backend. Calls name one exact definition; the IR
 does not perform overload selection or implicit conversion. Frontends resolve
 surface syntax such as `+` and retain their own language presentation mappings.
@@ -157,7 +157,10 @@ its nested list once, from left to right, with its own action-local and local
 scheduler binder. Its child indices appear in command locations. Iteration
 coordinates come only from enclosing loops. Completed top-level Run, Loop
 and Seq commands emit one aggregate `RunResult{updated,can_stop}`. Nested
-controls contribute to that result. Empty Seq reports no change and permits
+controls contribute to that result. Seq aggregates child progress like one
+loop iteration. Outer scheduler names remain visible inside a Seq or loop
+body. Rebinding a visible name fails. Local scheduler names expire at the
+end of the Seq or loop iteration. Empty Seq reports no change and permits
 stopping. A child failure leaves completed effects in place and stops the list.
 Detailed diagnostics are opt-in format-tagged bytes; backend profiling and query
 plans are not a second portable report model.

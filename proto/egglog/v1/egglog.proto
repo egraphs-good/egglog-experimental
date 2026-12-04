@@ -1142,9 +1142,10 @@ message Run {
   string scheduler = 2;
 }
 
-// Bind a stateful scheduler. Rebinding an in-scope name is an error.
-// A binding inside a loop body expires each iteration; a top-level binding
-// survives the request. Name expiry does not destroy the scheduler instance.
+// Bind a stateful scheduler. Enclosing scheduler names are visible inside
+// a Seq or loop body. Rebinding any visible name is an error. A local binding
+// expires at the end of its Seq or loop iteration; a top-level binding survives
+// the request. Name expiry does not destroy the scheduler instance.
 message BindScheduler {
   string name = 1 [(buf.validate.field).string.min_len = 1];
   BackOff back_off = 2 [(buf.validate.field).required = true];

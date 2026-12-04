@@ -21,7 +21,7 @@ def assert_snapshot(snapshot):
         assert command.WhichOneof("kind") == "action"
         assert command.action.WhichOneof("kind") == "fresh", "expected complete Fresh prefix"
         fresh = command.action.fresh
-        assert fresh.name not in locals_
+        assert fresh.name not in locals_, "duplicate Fresh name"
         assert program.sorts[fresh.sort_id].eq == "Math"
         locals_[fresh.name] = ("fresh", fresh.name)
     constructors = {declaration.name for declaration in program.constructors}
@@ -96,8 +96,10 @@ def assert_snapshot(snapshot):
     assert len(rows) == 4
     assert canonical(rows["Num", (5,)]) == root
     children = tuple(canonical(rows["Num", (literal,)]) for literal in (2, 3))
-    assert {canonical(c) for c in (*rows.values(), *locals_.values()) if isinstance(c, tuple)} == {root, *children}
-    assert len({root, *children}) == 3
+    classes = {root, *children}
+    assert len(classes) == 3
+    assert set(map(canonical, rows.values())) == classes
+    assert set(map(canonical, locals_.values())) == classes, "expected one Fresh anchor per class"
     assert [canonical(output) for (name, args), output in rows.items()
             if name == "Add" and tuple(map(canonical, args)) == children] == [root]
     assert [(tuple(map(canonical, key)), output) for key, output in sets] == [((root,), 5)]
