@@ -667,8 +667,9 @@ message Action {
     // Deleting a constructor row also deletes its per-row cost annotation.
     uint32 delete = 11; // index of the addressed Node.call
 
-    // Subsume only a Constructor row without constructing it, retaining its
-    // row and cost annotation. Function and Relation targets are invalid.
+    // Mark a Constructor row as subsumed, retaining any cost annotation.
+    // On a missing key, insert the row as subsumed. Function and Relation
+    // targets are invalid.
     uint32 subsume = 12; // index of the addressed Node.call
     string panic = 4;
     SetCost set_cost = 5;

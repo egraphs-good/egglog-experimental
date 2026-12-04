@@ -130,8 +130,9 @@ Use `Action.let` with `Node.var` to evaluate once and reuse the value. Set,
 Delete, Subsume, SetCost and GetCost address a `Node.call` by its index. The
 address node has the callable's result sort, including Unit for a relation.
 Set, Delete, Subsume and GetCost evaluate the address arguments left-to-right
-without evaluating the call itself. Set then evaluates the value. SetCost
-evaluates the arguments, ensures the constructor row, then evaluates the
+without evaluating the call itself. Set then evaluates the value. Subsume
+marks an existing row or inserts it with subsumed status on a missing key.
+SetCost evaluates the arguments, ensures the constructor row, then evaluates the
 cost. In a query, GetCost is a pattern over assigned costs. It can bind key
 variables; an absent annotation contributes no match. The five former inline
 Call fields have reserved wire tags. Queries retain the order and duplicates of authored

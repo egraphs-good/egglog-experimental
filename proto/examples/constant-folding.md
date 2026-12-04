@@ -1,16 +1,15 @@
 # Constant folding from source to protobuf
 
 This program folds `2 + 3`, records the value and subsumes the original
-addition row. The frames below come from the earlier Text adapter capture,
-with its row addresses migrated to the current call-node indices. Recapture
-with the matching runtime is pending. Command locations are relative to the
-request that produced each response.
+addition row. The frames below were captured through the Text adapter using
+the call-node row addresses. Command locations are relative to the request
+that produced each response.
 
 The [text](../conformance/constant-folding.egg),
 [Python](../conformance/constant_folding.py) and
 [Rust](../conformance/rust/constant_folding.rs) frontends recorded equivalent
-inputs. The [conformance fixture](../conformance/constant-folding.expected.textproto)
-is the normalized migrated history, with the separate Freeze request included.
+inputs. Each recorded program has 25 nodes. The [conformance fixture](../conformance/constant-folding.expected.textproto)
+has 18 nodes after normalization and includes the separate Freeze request.
 
 ## Source
 
@@ -67,17 +66,17 @@ program {
   nodes { sort_id: 0 call { func: "Add" args: 8 args: 10 } }
   nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 7 args: 9 } }
   nodes { sort_id: 0 call { func: "Num" args: 12 } }
+  nodes { sort_id: 1 call { func: "value" args: 6 } }
   nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 7 args: 9 } }
   nodes { sort_id: 0 call { func: "Num" args: 7 } }
   nodes { sort_id: 0 call { func: "Num" args: 9 } }
+  nodes { sort_id: 0 call { func: "Add" args: 16 args: 17 } }
   nodes { sort_id: 0 binding: "sum" }
   nodes { sort_id: 1 primitive_value { i64: 5 } }
-  nodes { sort_id: 0 call { func: "Num" args: 18 } }
-  nodes { sort_id: 1 call { func: "value" args: 17 } }
+  nodes { sort_id: 0 call { func: "Num" args: 20 } }
+  nodes { sort_id: 1 call { func: "value" args: 19 } }
   nodes { sort_id: 1 primitive_value { i64: 5 } }
   nodes { sort_id: 0 binding: "sum" }
-  nodes { sort_id: 1 call { func: "value" args: 6 } }
-  nodes { sort_id: 0 call { func: "Add" args: 15 args: 16 } }
   sorts { eq: "Math" }
   sorts { primitive { name: "i64" } }
   constructors { name: "Num" inputs: 1 }
@@ -88,8 +87,8 @@ program {
       rules {
         rule {
           actions { union { lhs: 6 rhs: 13 } }
-          actions { set { target: 23 value: 14 } }
-          actions { subsume: 24 }
+          actions { set { value: 15 target: 14 } }
+          actions { subsume: 18 }
           query { eq { lhs: 6 rhs: 11 } }
         }
         name: "fold"
@@ -98,8 +97,8 @@ program {
     }
   }
   commands { run { rulesets { name: "" } } }
-  commands { check { facts { eq { lhs: 17 rhs: 19 } } facts { eq { lhs: 20 rhs: 21 } } } }
-  commands { extract { roots: 22 variants: 1 extractor: EXTRACTOR_TREE } }
+  commands { check { facts { eq { lhs: 19 rhs: 21 } } facts { eq { lhs: 22 rhs: 23 } } } }
+  commands { extract { roots: 24 variants: 1 extractor: EXTRACTOR_TREE } }
   functions { name: "value" inputs: 0 output: 1 }
 }
 ```
@@ -165,20 +164,20 @@ output {
         nodes { sort_id: 1 primitive_value { i64: 5 } }
         nodes { sort_id: 0 call { func: "Num" args: 8 } }
         nodes { sort_id: 0 call { func: "Add" args: 1 args: 2 } }
+        nodes { sort_id: 1 call { func: "value" args: 3 } }
         nodes { sort_id: 0 var: "e" }
         nodes { sort_id: 1 var: "a" }
-        nodes { sort_id: 0 call { func: "Num" args: 12 } }
+        nodes { sort_id: 0 call { func: "Num" args: 13 } }
         nodes { sort_id: 1 var: "b" }
-        nodes { sort_id: 0 call { func: "Num" args: 14 } }
-        nodes { sort_id: 0 call { func: "Add" args: 13 args: 15 } }
-        nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 12 args: 14 } }
-        nodes { sort_id: 0 call { func: "Num" args: 17 } }
-        nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 12 args: 14 } }
-        nodes { sort_id: 0 call { func: "Num" args: 12 } }
-        nodes { sort_id: 0 call { func: "Num" args: 14 } }
-        nodes { sort_id: 1 call { func: "value" args: 11 } }
-        nodes { sort_id: 0 call { func: "Add" args: 20 args: 21 } }
-        nodes { sort_id: 1 call { func: "value" args: 3 } }
+        nodes { sort_id: 0 call { func: "Num" args: 15 } }
+        nodes { sort_id: 0 call { func: "Add" args: 14 args: 16 } }
+        nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 13 args: 15 } }
+        nodes { sort_id: 0 call { func: "Num" args: 18 } }
+        nodes { sort_id: 1 call { func: "value" args: 12 } }
+        nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 13 args: 15 } }
+        nodes { sort_id: 0 call { func: "Num" args: 13 } }
+        nodes { sort_id: 0 call { func: "Num" args: 15 } }
+        nodes { sort_id: 0 call { func: "Add" args: 22 args: 23 } }
         sorts { eq: "Math" }
         sorts { primitive { name: "i64" } }
         constructors { name: "Num" inputs: 1 }
@@ -187,10 +186,10 @@ output {
           add_rules {
             rules {
               rule {
-                actions { union { lhs: 11 rhs: 18 } }
-                actions { set { target: 22 value: 19 } }
-                actions { subsume: 23 }
-                query { eq { lhs: 11 rhs: 16 } }
+                actions { union { lhs: 12 rhs: 19 } }
+                actions { set { value: 21 target: 20 } }
+                actions { subsume: 24 }
+                query { eq { lhs: 12 rhs: 17 } }
               }
               name: "fold"
               eval_mode: RULE_EVAL_MODE_SEMINAIVE
@@ -204,7 +203,7 @@ output {
         commands { action { union { lhs: 2 rhs: 7 } } }
         commands { action { union { lhs: 3 rhs: 9 } } }
         commands { action { union { lhs: 3 rhs: 10 } } }
-        commands { action { set { target: 24 value: 8 } } }
+        commands { action { set { value: 8 target: 11 } } }
         commands { action { subsume: 10 } }
         commands { let { binding: 0 value: 3 } }
         functions { name: "value" inputs: 0 output: 1 }
