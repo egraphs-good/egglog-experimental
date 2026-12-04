@@ -123,6 +123,9 @@ class ExpressionTests(unittest.TestCase):
                 for command in (
                     ir.Command(kind=Oneof("action", item)),
                     ir.Command(kind=Oneof("add_rules", ir.AddRules(name="rs", rules=[rule]))),
+                    ir.Command(kind=Oneof("run", ir.Run(rulesets=[ir.RulesetSelection(
+                        kind=Oneof("ruleset", ir.Ruleset(rules=[rule])),
+                    )]))),
                 ):
                     with self.subTest(kind=kind, target=target, command=command.kind.field):
                         program.commands = [command]
@@ -133,6 +136,9 @@ class ExpressionTests(unittest.TestCase):
                         else:
                             with self.assertRaises(ValidationError):
                                 validate(program)
+        program.commands = [action("set", ir.Set(target=1, value=0))]
+        with self.assertRaises(ValidationError):
+            validate(program)
         for item in [ir.Set(value=0), ir.SetCost(cost=0)]:
             with self.assertRaises(ValidationError):
                 validate(item)
@@ -163,9 +169,8 @@ class ExpressionTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValidationError):
                         validate(program)
-                    if target != 2:  # Calls in an output may resolve outside this message.
-                        with self.assertRaises(ValidationError):
-                            validate(output)
+                    with self.assertRaises(ValidationError):
+                        validate(output)
 
     def test_reported_freeze_represents_empty_and_cyclic_classes_with_acyclic_nodes(self):
         sorts = [

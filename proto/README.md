@@ -132,7 +132,9 @@ address node has the callable's result sort, including Unit for a relation.
 Set, Delete, Subsume and GetCost evaluate the address arguments left-to-right
 without evaluating the call itself. Set then evaluates the value. SetCost
 evaluates the arguments, ensures the constructor row, then evaluates the
-cost. The five former inline Call fields have reserved wire tags. Queries retain the order and duplicates of authored
+cost. In a query, GetCost is a pattern over assigned costs. It can bind key
+variables; an absent annotation contributes no match. The five former inline
+Call fields have reserved wire tags. Queries retain the order and duplicates of authored
 `Fact` occurrences. An equality fact tests two operands. `Action.union`
 merges two values of the same nominal equality sort.
 

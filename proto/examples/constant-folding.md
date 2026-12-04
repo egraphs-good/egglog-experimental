@@ -1,14 +1,16 @@
 # Constant folding from source to protobuf
 
 This program folds `2 + 3`, records the value and subsumes the original
-addition row. The running text adapter produced the request and response frames
-below. Command locations are relative to the request that produced each frame.
+addition row. The frames below come from the earlier Text adapter capture,
+with its row addresses migrated to the current call-node indices. Recapture
+with the matching runtime is pending. Command locations are relative to the
+request that produced each response.
 
 The [text](../conformance/constant-folding.egg),
 [Python](../conformance/constant_folding.py) and
 [Rust](../conformance/rust/constant_folding.rs) frontends recorded equivalent
 inputs. The [conformance fixture](../conformance/constant-folding.expected.textproto)
-is the normalized history, with the separate Freeze request included.
+is the normalized migrated history, with the separate Freeze request included.
 
 ## Source
 
@@ -220,9 +222,9 @@ output {
 }
 ```
 
-Extraction returned `Num(5)` at cost 2. Replaying the captured Freeze Program
-on a fresh compatible graph gives the same result and preserves the value table
-and subsumed `Add` row on the same logical class.
+The original live run extracted `Num(5)` at cost 2. Replaying its Freeze Program
+on a fresh compatible graph preserved that result, the value table and the
+subsumed `Add` row on the same logical class.
 
 ## Error from a rule registered in an earlier request
 
