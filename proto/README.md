@@ -73,8 +73,10 @@ only if initialization succeeds. A second assignment or a reachable read
 of an unassigned or incorrectly typed global rejects preparation before
 execution. Unused binding nodes have no effect. Rule actions capture global
 reads in the query. Declaration bodies, including function merges and
-computed primitives, use their parameters. Pass a global value through a
-call argument or capture it in a partial application. For mutable state,
+computed primitives, use their parameters. Native Egglog also allows some
+of these bodies to read globals directly. To translate such a declaration
+to the portable IR, pass the global value as a call argument or capture it
+in a partial application. For mutable state,
 use a zero-argument function with a merge policy such as `:merge new`.
 
 `AddRules{name,rules}` adds membership at its position in the command stream.
@@ -197,7 +199,9 @@ Extraction returns finite representatives. `GetTableRows`, `GetTableSizes` and
 representative is explicitly unavailable rather than a fabricated expression.
 `Freeze` preserves the complete logical graph instead. `KeepBest` retains
 assigned globals and their available constructor representatives alongside
-the selected rows. An assigned empty class remains bound.
+the selected rows. The requested cost model ranks the selected table cells.
+Globals outside that selection keep an ordinary representative where one
+exists, and an assigned empty class remains bound.
 
 Stored constructor cost annotations have a creation-selected type C. Registered
 extraction models can return a separate result type D. Model implementations
