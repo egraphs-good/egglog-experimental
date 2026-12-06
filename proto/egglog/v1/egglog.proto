@@ -381,12 +381,13 @@ message FuncSort {
 // - Queries share one binder across all facts. Rule actions and rewrite RHSs may
 //  use that binder. Evaluated command inputs may read preceding action locals.
 //  Every variable must belong to its use's binder.
-// - Binding nodes refer to globals, independent of lexical binders. Their
-//  resolved sorts must agree with an assigned global and with other used
-//  references in the Program. Direct reads of unassigned globals fail; query
-//  reads contribute no match. Evaluated rule-action
-//  references capture globals in the query, as in native global lowering;
-//  deferred code instead obeys its own read/effect context.
+// - Binding nodes refer to globals, independent of lexical binders. A used
+//  reference must agree with the sort of a global already assigned when the
+//  Program starts. A Program can reference different sorts for an initially
+//  unassigned name. The first successful Let fixes its sort, and later writes
+//  at a different sort fail. A read with no value at the expected sort fails
+//  in evaluation and contributes no query match. Rule actions capture global
+//  reads in the query. Deferred code obeys its own read/effect context.
 // - Function merges, primitives and lambda bodies use only their own binders
 //  (see those messages). Their bodies and transitive callees must be legal in
 //  each execution context. Hosts publish ambient primitive capabilities;

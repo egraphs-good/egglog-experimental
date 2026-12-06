@@ -69,9 +69,10 @@ identifies the declaration.
 binder. `Node.binding` reads a global of the expected sort. The same spelling
 can appear in both. `Let{binding,value}` addresses a binding-node index
 without reading it, evaluates the value, then assigns it. The first successful
-assignment establishes the global and its sort. Same-sort reassignment is
-allowed, including inside loops. Evaluation of an unassigned global fails and
-a query reading it has no match. Unused binding nodes have no effect. Rule
+assignment establishes the global and its sort. Reassignment at the same
+sort is allowed, including inside loops. A conflicting write fails. Evaluation
+fails when the global has no value at the expected sort, and a query reading it
+has no match. Unused binding nodes have no effect. Rule
 actions capture global reads in the query. Deferred code follows its own
 read/effect context.
 
