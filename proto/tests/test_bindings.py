@@ -36,11 +36,25 @@ class SemanticHeaderTests(unittest.TestCase):
         program = ir.Program(sorts=sorts, constructors=[callable_])
         validate(program)
         self.assertEqual(ir.Program.from_binary(program.to_binary()), program)
-        for sort in sorts:
-            with self.subTest(kind=sort.kind.field), self.assertRaises(ValidationError):
-                validate(ir.Program(sorts=[sort], constructors=[
-                    ir.Constructor(name="Pair", output=0),
-                ]))
+        colliding_declarations = {
+            "constructors": ir.Constructor(name="Pair", output=0),
+            "functions": ir.Function(name="Pair", output=0),
+            "relations": ir.Relation(name="Pair"),
+            "user_defined_primitives": ir.UserDefinedPrimitive(name="Pair", output=0, body=0),
+        }
+        for kind in (Oneof("eq", "Pair"), Oneof("primitive", ir.PrimitiveSortRef(name="Pair"))):
+            for collection, declaration in colliding_declarations.items():
+                with self.subTest(kind=kind.field, collection=collection):
+                    with self.assertRaises(ValidationError) as raised:
+                        validate(ir.Program(
+                            sorts=[ir.Sort(kind=kind)],
+                            nodes=[ir.Node(sort_id=0, kind=Oneof("var", "_0"))],
+                            **{collection: [declaration]},
+                        ))
+                    self.assertEqual(
+                        [v.proto.rule_id for v in raised.exception.violations],
+                        ["program.disjoint_sort_and_callable_names"],
+                    )
 
     def test_equality_sorts_and_unassigned_binding_nodes_are_valid_wire(self):
         program = ir.Program(
