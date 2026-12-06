@@ -182,6 +182,16 @@ output {
         sorts { primitive { name: "i64" } }
         constructors { name: "Num" inputs: 1 output: 0 }
         constructors { name: "Add" inputs: 0 inputs: 0 output: 0 }
+        commands { action { fresh { name: "__snapshot_class_0" sort_id: 0 } } }
+        commands { action { fresh { name: "__snapshot_class_1" sort_id: 0 } } }
+        commands { action { fresh { name: "__snapshot_class_2" sort_id: 0 } } }
+        commands { let { binding: 11 value: 2 } }
+        commands { action { union { lhs: 0 rhs: 4 } } }
+        commands { action { union { lhs: 1 rhs: 6 } } }
+        commands { action { union { lhs: 2 rhs: 8 } } }
+        commands { action { union { lhs: 2 rhs: 9 } } }
+        commands { action { set { value: 7 target: 10 } } }
+        commands { action { subsume: 9 } }
         commands {
           add_rules {
             rules {
@@ -196,16 +206,6 @@ output {
             }
           }
         }
-        commands { action { fresh { name: "__snapshot_class_0" sort_id: 0 } } }
-        commands { action { fresh { name: "__snapshot_class_1" sort_id: 0 } } }
-        commands { action { fresh { name: "__snapshot_class_2" sort_id: 0 } } }
-        commands { action { union { lhs: 0 rhs: 4 } } }
-        commands { action { union { lhs: 1 rhs: 6 } } }
-        commands { action { union { lhs: 2 rhs: 8 } } }
-        commands { action { union { lhs: 2 rhs: 9 } } }
-        commands { action { set { value: 7 target: 10 } } }
-        commands { action { subsume: 9 } }
-        commands { let { binding: 11 value: 2 } }
         functions { name: "value" inputs: 0 output: 1 }
       }
     }

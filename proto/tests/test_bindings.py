@@ -132,6 +132,32 @@ class SemanticHeaderTests(unittest.TestCase):
                     with self.assertRaises(ValidationError):
                         validate(program)
 
+    def test_global_lets_are_top_level_commands(self):
+        program = ir.Program(
+            sorts=[ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="i64")))],
+            nodes=[
+                ir.Node(sort_id=0, kind=Oneof("binding", "x")),
+                ir.Node(sort_id=0, kind=Oneof("binding", "x")),
+                ir.Node(sort_id=0, kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 10)))),
+            ],
+        )
+        from_zero = ir.Command(kind=Oneof("let", ir.Let(binding=0, value=2)))
+        program.commands = [from_zero]
+        validate(program)
+        # The input-history format can contain accepted attempts and retries.
+        # The live engine checks duplicate assignments in preparation.
+        program.commands.append(ir.Command(kind=Oneof("let", ir.Let(binding=1, value=2))))
+        validate(program)
+        for commands in (
+            [ir.Command(kind=Oneof("seq", ir.Seq(commands=[from_zero])))],
+            [ir.Command(kind=Oneof("loop", ir.Loop(body=[from_zero])))],
+            [ir.Command(kind=Oneof("fail", from_zero))],
+        ):
+            with self.subTest(commands=commands):
+                program.commands = commands
+                with self.assertRaises(ValidationError):
+                    validate(program)
+
     def test_open_signature_patterns_belong_only_to_builtin_catalog(self):
         with self.assertRaises(ValidationError):
             validate(ir.Program(sorts=[ir.Sort(kind=Oneof("var", 0))]))

@@ -401,9 +401,9 @@ class OrderingTests(unittest.TestCase):
     def test_snapshot_rejects_allocating_a_class_after_row_restoration(self):
         export = example_frames()["snapshot"].output.outputs[0].snapshot
         commands = export.program.commands
-        late_anchor = type(commands[3])()
-        late_anchor.CopyFrom(commands[3])
-        del commands[3]
+        late_anchor = type(commands[2])()
+        late_anchor.CopyFrom(commands[2])
+        del commands[2]
         commands.insert(4, late_anchor)
         with self.assertRaisesRegex(AssertionError, "expected complete Fresh prefix"):
             assert_snapshot(export)
@@ -411,16 +411,17 @@ class OrderingTests(unittest.TestCase):
     def test_snapshot_rejects_an_extra_late_fresh(self):
         export = example_frames()["snapshot"].output.outputs[0].snapshot
         commands = export.program.commands
-        late = commands.add()
-        late.CopyFrom(commands[3])
+        late = type(commands[2])()
+        late.CopyFrom(commands[2])
         late.action.fresh.name = "extra"
+        commands.insert(len(commands) - 1, late)
         with self.assertRaisesRegex(AssertionError, "unexpected reconstruction action"):
             assert_snapshot(export)
 
     def test_snapshot_rejects_duplicate_fresh_names(self):
         export = example_frames()["snapshot"].output.outputs[0].snapshot
         commands = export.program.commands
-        commands[2].action.fresh.name = commands[1].action.fresh.name
+        commands[1].action.fresh.name = commands[0].action.fresh.name
         with self.assertRaisesRegex(AssertionError, "duplicate Fresh name"):
             assert_snapshot(export)
 

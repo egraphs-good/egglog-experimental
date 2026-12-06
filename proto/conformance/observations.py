@@ -8,9 +8,10 @@ def assert_snapshot(snapshot):
     assert cost_sort.WhichOneof("kind") == "primitive" and cost_sort.primitive.name == "i64"
     assert snapshot.options.seminaive
 
-    # The fixture saves its default ruleset, then allocates all three classes
-    # before any row restoration, including classes with finite representatives.
-    addition, *anchors = program.commands[:4]
+    # Allocate all three classes before restoring rows and globals, then
+    # restore the default ruleset with the saved bindings available.
+    anchors = program.commands[:3]
+    addition = program.commands[-1]
     assert addition.WhichOneof("kind") == "add_rules"
     assert addition.add_rules.name == ""
     assert len(addition.add_rules.rules) == 1 and addition.add_rules.rules[0].name == "fold"
@@ -18,8 +19,9 @@ def assert_snapshot(snapshot):
     locals_ = {}
     assert len(anchors) == 3
     for command in anchors:
-        assert command.WhichOneof("kind") == "action"
-        assert command.action.WhichOneof("kind") == "fresh", "expected complete Fresh prefix"
+        assert command.WhichOneof("kind") == "action" and command.action.WhichOneof("kind") == "fresh", (
+            "expected complete Fresh prefix"
+        )
         fresh = command.action.fresh
         assert fresh.name not in locals_, "duplicate Fresh name"
         assert program.sorts[fresh.sort_id].eq == "Math"
@@ -60,14 +62,17 @@ def assert_snapshot(snapshot):
     assignments = {}
     sets = []
     subsumed = []
-    for command in program.commands[4:]:
+    restored_rows = False
+    for command in program.commands[3:-1]:
         match command.WhichOneof("kind"):
             case "let":
+                assert not restored_rows, "expected global assignments before row restoration"
                 binding = program.nodes[command.let.binding]
                 assert binding.WhichOneof("kind") == "binding"
                 assert binding.binding not in assignments
                 assignments[binding.binding] = value(command.let.value)
             case "action":
+                restored_rows = True
                 action = command.action
                 match action.WhichOneof("kind"):
                     case "term":

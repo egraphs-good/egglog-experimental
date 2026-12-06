@@ -211,18 +211,18 @@ arenas. Full checking can also depend on host semantics and declarations.
 ## Logical state and input history
 
 `Freeze` returns `EGraphSnapshot{options,program}`. The Program includes
-installed user declarations and nominal sorts, current named rulesets as
-`AddRules` commands, and actions reconstructing the logical graph. After the
-rules, the snapshot allocates one typed `Action.fresh` anchor for every canonical
+installed user declarations and nominal sorts, actions reconstructing the
+logical graph, and current named rulesets. The snapshot begins by allocating
+one typed `Action.fresh` anchor for every canonical
 class, including grounded, cyclic, empty, and unreferenced classes. The complete
 allocation prefix precedes row restoration. Each row can then refer to its input
 and output classes without selecting representatives or sorting rows by class
-dependencies. Constructor results are unioned with the designated classes.
-Function rows use Set.
-Costs and subsumption are restored after insertion. The reconstruction Program
-assigns every global with a current value. Saved code can still reference
-unassigned names without creating them. Backend-only sorts, private witnesses,
-and registration caches do not appear as user state.
+dependencies. Assign globals in their original assignment order after the
+allocation prefix and before restoring rows. Constructor results are unioned
+with the designated classes, and function rows use Set. Restore costs and
+subsumption after insertion. Finally, emit `AddRules` for the saved rulesets.
+Backend-only sorts, private witnesses, and registration caches do not appear
+as user state.
 
 Reconstruction on a fresh compatible engine uses all snapshot logical options,
 including `execution_mode` and `seminaive`, with `cost_sort` remapped into the
@@ -233,8 +233,9 @@ reports and caches are not restored: this is logical state, not a checkpoint.
 
 Input recording is separately enabled at creation. `GetHistory` returns one
 accumulated Program of accepted inputs, including inputs that later failed during
-execution. It omits outcomes and validation-rejected inputs. Declaration metadata
-is cumulative, and accepted inputs may have failed during execution. Ordered
+execution. It omits outcomes and validation-rejected inputs. An accepted failed
+initializer and its retry can both appear, so a log that includes a failure
+need not replay as one Program. Declaration metadata is cumulative. Ordered
 AddRules commands record membership changes and named runs retain their
 references. Each request's action locals remain distinct when inputs are
 combined. Clones retain their prefix and then diverge; destroying a handle

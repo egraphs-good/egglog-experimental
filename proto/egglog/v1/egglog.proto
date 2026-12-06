@@ -37,8 +37,9 @@ import "buf/validate/validate.proto";
 // loop bodies. AddRules changes membership only when executed.
 // Input Sort.eq entries establish nominal equality sorts. A nominal sort can
 // be resupplied in a later Program. Each resolved sort occurs only once per
-// concrete arena. Binding references describe expected types but do not install
-// globals. Only successful Let assignments establish globals on the handle.
+// concrete arena. Only successful Let assignments establish globals. Resolve
+// binding reads against the handle and preceding assignments in command order
+// during preparation. See Node and Let.
 // Definitions installed on this handle may be referenced by name without
 // resending them. Node and sort indices refer to this Program's
 // arenas, not previous requests; all referenced entries must be included here.
@@ -103,7 +104,7 @@ message Program {
       "!this.user_defined_primitives.exists(d, d.name == t.call.func) && "
       "this.constructors.all(d, d.name != t.call.func || d.output == t.sort_id))))"
   };
-  // Nested command roots and structural sort equivalence remain normative.
+  // Nested command roots, order and installed bindings are checked by the receiver.
   option (buf.validate.message).cel = {
     id: "program.let_roots"
     message: "Let must address a binding node and an in-range value"
@@ -381,13 +382,15 @@ message FuncSort {
 // - Queries share one binder across all facts. Rule actions and rewrite RHSs may
 //  use that binder. Evaluated command inputs may read preceding action locals.
 //  Every variable must belong to its use's binder.
-// - Binding nodes refer to globals, independent of lexical binders. A used
-//  reference must agree with the sort of a global already assigned when the
-//  Program starts. A Program can reference different sorts for an initially
-//  unassigned name. The first successful Let fixes its sort, and later writes
-//  at a different sort fail. A read with no value at the expected sort fails
-//  in evaluation and contributes no query match. Rule actions capture global
-//  reads in the query. Deferred code obeys its own read/effect context.
+// - Binding nodes refer to immutable globals, independent of lexical binders.
+//  Except as a Let target, a reachable reference must agree with the sort
+//  assigned on the handle or by a preceding Let in command order. Deferred
+//  declarations do not execute at setup. Check their reachable binding reads
+//  at the command using the declaration; all retained declarations must have
+//  their dependencies assigned by the end of preparation. Check saved and
+//  inline rules at the containing command. Missing or mismatched bindings
+//  reject preparation before execution. Rule actions capture global reads in
+//  the query. Deferred code obeys its own read/effect context.
 // - Function merges, primitives and lambda bodies use only their own binders
 //  (see those messages). Their bodies and transitive callees must be legal in
 //  each execution context. Hosts publish ambient primitive capabilities;
@@ -427,8 +430,8 @@ message Node {
         "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
     }];
 
-    // Evaluating this node reads the current value of an assigned global.
-    // Let addresses the name without reading it. An unused binding node has
+    // Evaluating this node reads the value of an assigned global.
+    // Let declares the name without reading it. An unused binding node has
     // no effect on the handle or its Freeze output.
     string binding = 11 [(buf.validate.field).cel = {
       id: "egglog.identifier"
@@ -1197,13 +1200,19 @@ message RulesetSelection {
 // COMMANDS — the `Command.kind` arms after `action`, in arm order.
 // ---------------------------------------------------------------------------
 
-// One command. AddRules is valid only directly in Program.commands. Other
+// One command. AddRules and Let are valid only directly in Program.commands. Other
 // commands may appear in Loop or Seq, subject to their execution requirements.
 message Command {
   option (buf.validate.message).cel = {
     id: "command.no_wrapped_add_rules"
     message: "AddRules must be a direct Program command"
     expression: "!has(this.fail) || !has(this.fail.add_rules)"
+  };
+
+  option (buf.validate.message).cel = {
+    id: "command.no_wrapped_let"
+    message: "Let must be a direct Program command"
+    expression: "!has(this.fail) || !has(this.fail.let)"
   };
 
   oneof kind {
@@ -1249,15 +1258,14 @@ message Command {
   }
 }
 
-// Assign a global binding at this command's position, including inside Loop, Seq or Fail.
-// binding must directly index a Node.binding; value must have the same resolved
-// sort. Evaluate value before replacing the old value. A self-read sees the old
-// value; failed evaluation retains it and any completed prefix effects. Sequential
-// same-sort assignments overwrite.
-// An assignment establishes a global only after the value is evaluated and
-// the write succeeds. References to its type do not assign it.
-// Initializers can read preceding locals from their command list.
-// Reassignment contributes to loop progress through ordinary write tracking.
+// Assign a global once. Let is only valid directly in Program.commands.
+// The target must index Node.binding; the
+// initializer must have the same resolved sort. Its reads are checked before
+// introducing the target, so it cannot read itself. It may read preceding
+// action locals in Program.commands.
+// A duplicate name, even at another sort, rejects preparation before effects.
+// If the initializer fails, the target stays unassigned and may be retried in
+// a subsequent request. Earlier completed effects remain visible.
 message Let {
   optional uint32 binding = 1 [(buf.validate.field).required = true];
   optional uint32 value = 2 [(buf.validate.field).required = true];
@@ -1338,8 +1346,10 @@ message BackOff {
 }
 
 // Extract each cell of the named tables, then clear ALL tables, including
-// tables not named here. Reinstall the selected rows and any constructor rows
-// needed to represent their extracted values. Produces no output.
+// tables not named here. Preserve assigned globals and keep their available
+// constructor representatives alongside those needed by the selected rows.
+// A bound empty class stays assigned without requiring a finite term.
+// Produces no output.
 // Rank candidates in the selected model's result sort D (see Extract).
 // Preserve assigned costs, including absence versus zero, from selected source
 // constructor rows onto corresponding reconstructed rows. This includes named
@@ -1446,11 +1456,7 @@ enum Extractor {
 // installation follows Program's normal rules; export the retained declaration
 // metadata, including param_names. Do not resume scheduler/seminaive history.
 //
-// Emit one AddRules per persistent named selection, with its active members
-// in order, including empty selections. Then emit reconstruction actions and
-// assignments to globals. No queries, Runs or loops execute.
-//
-// Immediately after AddRules, emit the complete prefix of typed Action.fresh
+// Begin with the complete prefix of typed Action.fresh
 // commands, one for each canonical class, including grounded, empty, and
 // unreferenced classes. Allocate these locals before restoring any rows.
 // Choose distinct lexical names within the reconstruction list. Generated
@@ -1462,12 +1468,16 @@ enum Extractor {
 // private witnesses with distinct identities; these are never user rows and
 // do not restore original derivations.
 //
+// After allocating class anchors, assign each global once in its original
+// assignment order. A stored function value can depend on an earlier global.
 // Emit relation rows as Action.term Calls. Write every function row, including
 // Unit outputs, with Set after referenced class identities are established.
 // Do not evaluate a function lookup to reconstruct its own row. Then restore
 // explicit SetCost annotations (including zero), and subsume retained rows
-// with that flag. Assign each global once. Saved code can reference unassigned
-// globals. Restore each canonical row once without depending on conflict merges.
+// with that flag. Then emit one AddRules per persistent
+// named selection, with its active members in order, including empty selections.
+// Saved rules can refer to the restored globals. No queries, Runs or loops
+// execute. Restore each canonical row once without depending on conflict merges.
 // Compare restored state up to a bijection
 // of class identities per sort, not by byte identity.
 // Exported values use exact PrimitiveValue payloads and shared class references,
@@ -1546,6 +1556,12 @@ message Loop {
     expression: "this.body.all(c, !has(c.add_rules))"
   };
 
+  option (buf.validate.message).cel = {
+    id: "loop.no_let"
+    message: "Let must be a direct Program command"
+    expression: "this.body.all(c, !has(c.let))"
+  };
+
   repeated Command body = 1;
   reserved 2;
   // Conjunctive pre-check before each iteration. Empty means no condition.
@@ -1565,6 +1581,12 @@ message Seq {
     id: "seq.no_add_rules"
     message: "AddRules must be a direct Program command"
     expression: "this.commands.all(c, !has(c.add_rules))"
+  };
+
+  option (buf.validate.message).cel = {
+    id: "seq.no_let"
+    message: "Let must be a direct Program command"
+    expression: "this.commands.all(c, !has(c.let))"
   };
 
   repeated Command commands = 1;
@@ -1737,7 +1759,8 @@ message DestroyEGraphResponse {}
 // separate lifetime of each submitted command list's locals by capture-avoiding
 // renaming when combining lists. Declarations are cumulative; earlier Freeze
 // observations may see extra definition metadata. This is not exact replay
-// after failure. Named Runs retain their references and AddRules their ordered
+// after failure. An accepted Let whose initializer failed and its later retry
+// can both appear, even though they cannot execute as one ordinary Program. Named Runs retain their references and AddRules their ordered
 // position; no inline copy of named membership is needed.
 // GetHistory contributes no input. Clone retains the shared past independently;
 // Destroy releases only its graph's history. Host implementations remain external.
