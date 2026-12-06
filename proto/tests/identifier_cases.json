@@ -19,7 +19,9 @@
     "1e",
     "1.0.2",
     "1_000",
-    "a\u001c"
+    "a\u001c",
+    "__egglog_proto_source_var_405f",
+    "__egglog_proto_source_macro_ruleset_40666f725f72756c65736574"
   ],
   "invalid": [
     "_",
@@ -58,7 +60,9 @@
     "x\u2029y",
     "x\u202fy",
     "x\u205fy",
-    "x\u3000y"
+    "x\u3000y",
+    "@_",
+    "@for_ruleset"
   ],
   "default_only": [
     ""
