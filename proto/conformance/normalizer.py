@@ -225,6 +225,8 @@ def normalize(program):
         for declaration in collection:
             declaration.inputs[:] = [sort_ref(index) for index in declaration.inputs]
             if declaration.DESCRIPTOR.name != "Relation":
+                if not declaration.HasField("output"):
+                    raise UnsupportedProgram("declaration output must be explicit")
                 declaration.output = sort_ref(declaration.output)
             if declaration.DESCRIPTOR.name == "Constructor" and declaration.HasField("cost"):
                 declaration.cost = node_ref(declaration.cost)
@@ -238,7 +240,9 @@ def normalize(program):
         if index in node_ids:
             continue
         kind = node.WhichOneof("kind")
-        if kind not in {"var", "binding", "primitive_value"}:
+        if kind == "binding":
+            continue
+        if kind not in {"var", "primitive_value"}:
             raise UnsupportedProgram("unanchored call")
         if not 0 <= node.sort_id < len(program.sorts):
             raise UnsupportedProgram("unanchored leaf sort out of bounds")
@@ -259,6 +263,5 @@ def normalize(program):
     result.nodes.extend(nodes)
     del result.sorts[:]
     result.sorts.extend(sorts)
-    assert len(node_ids) == len(program.nodes)
     assert len(result.sorts) == len(program.sorts)
     return result

@@ -41,8 +41,8 @@ def fixture():
         nodes { sort_id: 0 call { func: "Num" args: 1 } }
         nodes { sort_id: 0 var: "e" }
         nodes { sort_id: 0 call { func: "Add" args: 2 args: 2 } }
-        constructors { name: "Num" inputs: 1 doc: "constructor metadata" }
-        constructors { name: "Add" inputs: 0 inputs: 0 }
+        constructors { name: "Num" inputs: 1 output: 0 doc: "constructor metadata" }
+        constructors { name: "Add" inputs: 0 inputs: 0 output: 0 }
         commands { add_rules { rules { name: "fold" eval_mode: RULE_EVAL_MODE_SEMINAIVE
             rule { query { eq { lhs: 3 rhs: 4 } }
                    query { eq { lhs: 3 rhs: 4 } }
@@ -160,13 +160,14 @@ class OrderingTests(unittest.TestCase):
 
     def test_unreferenced_leaves_and_sorts(self):
         original = fixture()
-        original.nodes.add(sort_id=0, binding="unused")
         original.nodes.add(sort_id=1).primitive_value.i64 = 5
         original.nodes.add(sort_id=1).primitive_value.i64 = 5
         original.sorts.add(eq="Unused", doc="")
         normalized = normalize(original)
         self.assertEqual(len(normalized.nodes), len(original.nodes) - 2)
-        self.assertIn("unused", [node.binding for node in normalized.nodes])
+        original.nodes.add(sort_id=0, binding="unused")
+        original.nodes.add(sort_id=1, binding="sum")
+        self.assertEqual(normalize(original), normalized)
         self.assertEqual(len(normalized.sorts), len(original.sorts))
         self.assertEqual(normalize(normalized), normalized)
 

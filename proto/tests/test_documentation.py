@@ -12,10 +12,10 @@ from gen.python.egglog.v1 import egglog_pb as ir
 class DocumentationSchemaTests(unittest.TestCase):
     def test_callable_and_sort_docs_preserve_all_three_states(self):
         kinds = [
-            (ir.Function, {"name": "f"}),
-            (ir.Constructor, {"name": "C"}),
+            (ir.Function, {"name": "f", "output": 0}),
+            (ir.Constructor, {"name": "C", "output": 0}),
             (ir.Relation, {"name": "R"}),
-            (ir.UserDefinedPrimitive, {"name": "p", "body": 0}),
+            (ir.UserDefinedPrimitive, {"name": "p", "body": 0, "output": 0}),
             (ir.Sort, {"kind": Oneof("eq", "Box")}),
         ]
         for record_type, fields in kinds:
@@ -42,7 +42,7 @@ class DocumentationSchemaTests(unittest.TestCase):
             # ProtoJSON null uses ordinary unset semantics, not explicit empty.
             self.assertFalse(record_type.from_json('{"doc":null}').has_field("doc"))
 
-    def test_rule_documentation_is_optional_and_nonempty_when_present(self):
+    def test_rule_documentation_preserves_explicit_empty(self):
         rule = ir.Rule(
             kind=Oneof("rule", ir.RuleBody()),
             eval_mode=ir.RuleEvalMode.SEMINAIVE,
@@ -53,8 +53,10 @@ class DocumentationSchemaTests(unittest.TestCase):
         validate(rule)
         self.assertEqual(ir.Rule.from_binary(rule.to_binary()).doc, "Example")
         rule.doc = ""
-        with self.assertRaises(ValidationError):
-            validate(rule)
+        validate(rule)
+        for decoded in (ir.Rule.from_binary(rule.to_binary()), ir.Rule.from_json(rule.to_json())):
+            self.assertTrue(decoded.has_field("doc"))
+            self.assertEqual(decoded.doc, "")
 
     def test_sort_documentation_belongs_to_equality_definitions(self):
         for kind in (

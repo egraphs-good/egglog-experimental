@@ -30,10 +30,10 @@ def signature_program(pattern):
 class SignatureSchemaTests(unittest.TestCase):
     def test_parameter_names_cover_fixed_inputs_in_order(self):
         records = [
-            (ir.Constructor, {"name": "C", "inputs": [0, 1]}),
-            (ir.Function, {"name": "f", "inputs": [0, 1]}),
+            (ir.Constructor, {"name": "C", "inputs": [0, 1], "output": 0}),
+            (ir.Function, {"name": "f", "inputs": [0, 1], "output": 0}),
             (ir.Relation, {"name": "r", "inputs": [0, 1]}),
-            (ir.UserDefinedPrimitive, {"name": "p", "inputs": [0, 1], "body": 0}),
+            (ir.UserDefinedPrimitive, {"name": "p", "inputs": [0, 1], "body": 0, "output": 0}),
             (ir.Primitive, {"name": "builtin", "signature": ir.GenericSignature(
                 inputs=[0, 1], output=0, varargs=[1],
             )}),

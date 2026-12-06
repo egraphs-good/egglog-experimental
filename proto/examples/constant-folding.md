@@ -79,8 +79,8 @@ program {
   nodes { sort_id: 0 binding: "sum" }
   sorts { eq: "Math" }
   sorts { primitive { name: "i64" } }
-  constructors { name: "Num" inputs: 1 }
-  constructors { name: "Add" inputs: 0 inputs: 0 }
+  constructors { name: "Num" inputs: 1 output: 0 }
+  constructors { name: "Add" inputs: 0 inputs: 0 output: 0 }
   commands { let { binding: 5 value: 4 } }
   commands {
     add_rules {
@@ -180,8 +180,8 @@ output {
         nodes { sort_id: 0 call { func: "Add" args: 22 args: 23 } }
         sorts { eq: "Math" }
         sorts { primitive { name: "i64" } }
-        constructors { name: "Num" inputs: 1 }
-        constructors { name: "Add" inputs: 0 inputs: 0 }
+        constructors { name: "Num" inputs: 1 output: 0 }
+        constructors { name: "Add" inputs: 0 inputs: 0 output: 0 }
         commands {
           add_rules {
             rules {

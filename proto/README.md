@@ -31,20 +31,26 @@ Declarations establish the vocabulary for the whole Program. They are installed
 before commands, without executing their bodies. Nested command lists do not
 install declarations.
 `constructors`, `functions`, `relations` and `user_defined_primitives` share one
-callable namespace; their field order does not determine installation order.
-Input `Sort.eq` entries establish nominal equality sorts; `Node.binding` entries
-establish typed global slots, including unused entries. Repeated slot names
-of the same type coalesce. A nominal sort can be resupplied in a later
-Program. Each concrete sort arena contains one entry per resolved sort.
+callable namespace. Their field order does not determine installation order.
+Input `Sort.eq` entries establish nominal equality sorts. A nominal sort can
+be resupplied in a later Program. Each concrete sort arena contains one entry
+per resolved sort.
 Primitive-sort references resolve against the backend catalog.
 Recursive references between definitions are resolved during linking. Commands
 say what executes and in what order; unused arena nodes do not execute.
 Declaration timing between operations can be expressed using separate Programs.
 
-Definitions have canonical names and exact signatures. Compatible resubmission
-is harmless; conflicting definitions do not replace installed ones. A later
-Program can use an installed definition without resending it. Callables share
-one namespace; equality sorts, primitive sorts and global bindings have their own.
+Definitions have canonical names and exact signatures. A later Program can use
+an installed definition without resending it. Compatible resubmission retains
+the installed definition. Conflicting resubmission fails. Callables cannot
+share names with nominal or primitive sorts. Global bindings have their own
+namespace.
+
+Semantic identifiers are nonempty Egglog atoms. They cannot start with `:` or
+`@`, contain Unicode whitespace, parentheses, a semicolon, or a double quote,
+or be a decimal number or one of `_`, `true`, `false`, `NaN`, `inf`, and `-inf`.
+Dots and Unicode letters are allowed. Documented default selectors accept the
+empty string. Table aliases and diagnostic labels are free-form strings.
 
 Callable inputs are ordered sort indices. The optional `param_names` list
 provides display names for those positions. A nonempty list must name every
@@ -59,13 +65,15 @@ accepted list, including an empty one. Freeze exports that list.
 A frontend can explicitly choose an Egglog declaration name. That exact name
 identifies the declaration.
 
-`Node.var` is local to its query, command list, rule firing or deferred-code binder. `Node.binding` reads a global
-slot; the same spelling can appear in both. `Let{binding,value}` addresses a
-binding-node index without reading it, evaluates the value, then assigns it.
-Same-sort rebinding is allowed, including inside loops. An unset slot fails
-direct evaluation and contributes no query match. Its type exists after setup
-even when its Let never executes. Rule actions capture global reads in the query;
-deferred code follows its own read/effect context.
+`Node.var` is local to its query, command list, rule firing or deferred-code
+binder. `Node.binding` reads a global of the expected sort. The same spelling
+can appear in both. `Let{binding,value}` addresses a binding-node index
+without reading it, evaluates the value, then assigns it. The first successful
+assignment establishes the global and its sort. Same-sort reassignment is
+allowed, including inside loops. Evaluation of an unassigned global fails and
+a query reading it has no match. Unused binding nodes have no effect. Rule
+actions capture global reads in the query. Deferred code follows its own
+read/effect context.
 
 `AddRules{name,rules}` adds membership at its position in the command stream.
 Re-adding the same structural rule to the same set has no effect. The order of
@@ -92,10 +100,10 @@ conjoins facts, and `RuleBody.actions` executes in order.
 
 ## Typed expression graphs
 
-Each node carries an explicit sort index, including zero. Older producers
-that relied on the implicit zero default must regenerate their SDK and emit
-`sort_id: 0` explicitly. Keep one entry per
-distinct sort and place expression children before their parent, even in
+Each required arena reference carries explicit presence, including index zero.
+Older frames that omitted a required index of zero fail validation. Producers
+should regenerate their SDK and explicitly set those references. Keep one entry
+per distinct sort and place expression children before their parent, even in
 deferred code. The adapter verifies node bounds in nested commands. Indices support sharing within a message and require no shared
 memory between frontend and backend. Calls name one exact definition; the IR
 does not perform overload selection or implicit conversion. Frontends resolve
@@ -117,12 +125,13 @@ structural signature matches.
 carry opaque bytes and explicit child references. Computation uses `Call` or
 intrinsic `Apply{function,args}`. There is no public application primitive;
 frontends can wrap Apply in deferred code for first-class callbacks.
-Container variants enumerate the canonical formed representations in the
-schema. Every frontend can handle them by variant, without a convention
-about which calls stand for data. A call can evaluate to the same value.
-When authored in an input expression, a container payload still evaluates
-its children in order, with each map key before its value. The Maybe variant
-is an egglog-experimental extension.
+Container variants enumerate formed value representations. Frontends must
+handle each variant they support explicitly. In evaluated inputs, the
+container, BigInt, BigRat, and Rational payloads evaluate to the same values as
+their corresponding builtin constructions. Container children evaluate in
+order, with each map key before its value. The Maybe variant is an
+egglog-experimental extension. The wire preserves all IEEE-754 bits. Egglog
+value equality identifies different NaN payloads and the two signed zeroes.
 
 Node sharing compresses the wire representation. Each evaluated use behaves
 like its own copy of the subtree, including reads, effects and failures.
@@ -176,9 +185,10 @@ stopping. A child failure leaves completed effects in place and stops the list.
 Detailed diagnostics are opt-in format-tagged bytes; backend profiling and query
 plans are not a second portable report model.
 
-Table declarations can provide a reflective `table_name`. A `public_alias`
-is explicit, while a `default_name` supplies a fallback. These names do
-not change the callable name used in executable code.
+Table declarations can provide a reflective `table_name` string, including the
+empty string. If absent, the callable name supplies the reflective name. Calls
+continue to use the callable name. Regenerate clients that used the former alias
+oneof. The old fallback field has been removed.
 
 Extraction returns finite representatives. `GetTableRows`, `GetTableSizes` and
 `GetTableStats` return structured observations. A table cell without a finite
@@ -208,9 +218,10 @@ allocation prefix precedes row restoration. Each row can then refer to its input
 and output classes without selecting representatives or sorting rows by class
 dependencies. Constructor results are unioned with the designated classes.
 Function rows use Set.
-Costs and subsumption are restored after insertion. Global slots remain
-declared even when unset. Backend-only sorts, private witnesses and registration
-caches do not appear as user state.
+Costs and subsumption are restored after insertion. The reconstruction Program
+assigns every global with a current value. Saved code can still reference
+unassigned names without creating them. Backend-only sorts, private witnesses,
+and registration caches do not appear as user state.
 
 Reconstruction on a fresh compatible engine uses all snapshot logical options,
 including `execution_mode` and `seminaive`, with `cost_sort` remapped into the

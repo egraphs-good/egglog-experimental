@@ -35,23 +35,37 @@ import "buf/validate/validate.proto";
 // commands and never repeat declaration installation. Prepare all rule values
 // before execution, including AddRules definitions and literals in zero-iteration
 // loop bodies. AddRules changes membership only when executed.
-// Input Sort.eq entries establish nominal equality sorts; Node.binding entries
-// establish typed global slots, including unused entries. These are setup roots,
-// not value evaluation. Repeated slot names of the same type coalesce;
-// a conflicting slot type is an error. A nominal sort can be resupplied in a
-// later Program. Each resolved sort occurs only once per concrete arena.
+// Input Sort.eq entries establish nominal equality sorts. A nominal sort can
+// be resupplied in a later Program. Each resolved sort occurs only once per
+// concrete arena. Binding references describe expected types but do not install
+// globals. Only successful Let assignments establish globals on the handle.
 // Definitions installed on this handle may be referenced by name without
 // resending them. Node and sort indices refer to this Program's
 // arenas, not previous requests; all referenced entries must be included here.
 // A Node sort index must be explicitly present, including index zero.
 // Execute only commands, in order, and the expressions they demand. Unused
 // arena entries are not executed; arena membership is not an execution root.
-// Direct actions may introduce lexical locals, as described on Action. Slots
-// established by Node.binding are separate from those locals.
+// Direct actions may introduce lexical locals, as described on Action. Globals
+// assigned by Let are separate from those locals.
+// Identifiers are nonempty Egglog atoms. They cannot start with ':' or '@',
+// contain a Unicode White_Space character, a parenthesis, a semicolon, or a
+// double quote, or be one of '_', 'true', 'false', 'NaN', 'inf', '-inf'. Decimal
+// numbers are excluded by syntax, including optional sign, decimal point,
+// and exponent. Documented defaults may use the empty string. Reflective
+// table strings and diagnostic labels do not use the identifier predicate.
 // Sort.var is legal only in BuiltinCatalog signatures. Node sorts, lambda
 // parameter sorts, cost sorts and concrete declaration signatures must be
 // recursively closed. CEL rejects direct variable roots; closure is normative.
 message Program {
+  option (buf.validate.message).cel = {
+    id: "program.disjoint_sort_and_callable_names"
+    message: "sort and callable names must be disjoint"
+    expression:
+      "[this.constructors.map(d, d.name) + this.functions.map(d, d.name) + "
+      "this.relations.map(d, d.name) + this.user_defined_primitives.map(d, d.name)]"
+      ".all(names, this.sorts.all(s, (!has(s.eq) || !(s.eq in names)) && "
+      "(!has(s.primitive) || !(s.primitive.name in names))))"
+  };
   option (buf.validate.message).cel = {
     id: "program.closed_sort_arena"
     message: "input Programs contain only concrete sorts"
@@ -260,7 +274,7 @@ message Program {
       "this.nodes[int(i)].call.args.map(a, this.nodes[int(a)].sort_id)))))"
   };
 
-  // Expression arena. Binding nodes also establish typed global slots at setup.
+  // Expression arena. Binding nodes describe typed references to globals.
   // At each evaluated use, the node behaves as a copy of its entire subtree.
   // Evaluate ordered demands independently, regardless of arena sharing. Use
   // Action.let and Node.var to evaluate once and reuse the value. Query facts
@@ -300,7 +314,8 @@ message Program {
 // name. Other arena owners describe types without installing them. Primitive
 // references resolve a configured-backend PrimitiveSort from GetBuiltins; missing
 // names and family-arity mismatches are errors. Equality-sort, primitive-sort,
-// callable and global-binding namespaces are distinct.
+// callable and global-binding namespaces are distinct. A sort name cannot
+// also name a callable, including names already present on the handle.
 message Sort {
   option (buf.validate.message).cel = {
     id: "sort.definition_doc"
@@ -310,7 +325,15 @@ message Sort {
   oneof kind {
     option (buf.validate.oneof).required = true;
 
-    string eq = 1 [(buf.validate.field).string.min_len = 1];
+    string eq = 1 [(buf.validate.field).cel = {
+      id: "egglog.identifier"
+
+      message: "must be an Egglog identifier"
+
+      expression:
+        "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+        "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+    }];
     PrimitiveSortRef primitive = 2;
     FuncSort func = 4;
     uint32 var = 7; // index into the enclosing GenericSignature binder
@@ -325,7 +348,13 @@ message Sort {
 // Args may be patterns only in a GenericSignature; otherwise
 // recursively closed. Primitive sorts are not equality sorts.
 message PrimitiveSortRef {
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   repeated uint32 args = 2 [packed = true]; // index into the enclosing `sorts`
 }
 
@@ -334,7 +363,7 @@ message PrimitiveSortRef {
 // otherwise closed.
 message FuncSort {
   repeated uint32 params = 1 [packed = true]; // index into the enclosing `sorts`
-  uint32 result = 2; // index into the enclosing `sorts`
+  optional uint32 result = 2 [(buf.validate.field).required = true]; // index into the enclosing `sorts`
 }
 
 // ---------------------------------------------------------------------------
@@ -352,9 +381,10 @@ message FuncSort {
 // - Queries share one binder across all facts. Rule actions and rewrite RHSs may
 //  use that binder. Evaluated command inputs may read preceding action locals.
 //  Every variable must belong to its use's binder.
-// - Binding nodes name global slots, independent of lexical binders. Their
-//  resolved sorts must agree across the input and installed state. Direct reads
-//  of unset slots fail; query reads contribute no match. Evaluated rule-action
+// - Binding nodes refer to globals, independent of lexical binders. Their
+//  resolved sorts must agree with an assigned global and with other used
+//  references in the Program. Direct reads of unassigned globals fail; query
+//  reads contribute no match. Evaluated rule-action
 //  references capture globals in the query, as in native global lowering;
 //  deferred code instead obeys its own read/effect context.
 // - Function merges, primitives and lambda bodies use only their own binders
@@ -375,7 +405,8 @@ message FuncSort {
 // a value position; row positions never propagate to children. A lambda body
 // starts its own code context and binder, also in a value position. See Call
 // for relation rows.
-// CEL does not propagate these contexts or check binding and effects.
+// The six Node kinds share this type and use-context contract. CEL does not
+// propagate these contexts or check binding and effects.
 message Node {
   optional uint32 sort_id = 1 [(buf.validate.field).required = true]; // index into the enclosing sorts
   reserved 7, 9;
@@ -387,13 +418,24 @@ message Node {
     // A variable name. Generated names must be deterministic and fresh across
     // the whole binder, avoiding user names and the positional
     // lambda/primitive parameters _0, _1, ....
-    string var = 2 [(buf.validate.field).string.min_len = 1];
+    string var = 2 [(buf.validate.field).cel = {
+      id: "egglog.identifier"
+      message: "must be an Egglog identifier"
+      expression:
+        "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+        "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+    }];
 
-    // In input Programs, establish a typed global slot during setup. Evaluating
-    // this node reads its current value; Let addresses it without reading it.
-    // Names are exact UTF-8, including empty names. Reusing this node does not assign a
-    // value. Unset slots remain represented by these setup roots in Freeze.
-    string binding = 11;
+    // Evaluating this node reads the current value of an assigned global.
+    // Let addresses the name without reading it. An unused binding node has
+    // no effect on the handle or its Freeze output.
+    string binding = 11 [(buf.validate.field).cel = {
+      id: "egglog.identifier"
+      message: "must be an Egglog identifier"
+      expression:
+        "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+        "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+    }];
     PrimitiveValue primitive_value = 3;
     Call call = 4;
     Apply apply = 10;
@@ -456,7 +498,13 @@ message Fact {
 // A relation row is the bare `Call` node itself. When evaluation is required,
 // evaluate the arguments left-to-right, then perform the enclosing operation.
 message Call {
-  string func = 1 [(buf.validate.field).string.min_len = 1];
+  string func = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   repeated uint32 args = 2 [packed = true]; // index into the enclosing `nodes`
 }
 
@@ -487,7 +535,7 @@ message Apply {
 message Lambda {
   // Evaluated when the lambda is constructed; bound as _0 through _(k-1).
   repeated uint32 captures = 1 [packed = true]; // index into the enclosing `nodes`
-  uint32 body = 3; // index into the enclosing `nodes`
+  optional uint32 body = 3 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
 }
 
 // Native values, selected and typed by the enclosing Node.sort_id. Scalar
@@ -513,11 +561,11 @@ message Lambda {
 // require their named unary applications; Map and Pair require their named
 // binary applications. Lambda and partial_call require FuncSort. Other backend
 // values use CustomValue rather than overloading these family names.
-// The container arms enumerate the canonical formed representations directly
-// for every frontend. A Call represents computation. It may evaluate to an
-// equal container, but its syntax is not the container's data representation.
-// Children of a container payload in an input expression still evaluate in
-// order, with each map entry's key evaluated before its value.
+// In an evaluated input, each of the six container arms produces the same
+// value as its corresponding builtin construction over the same children in
+// the same order. The formed arms preserve exact data independently of those
+// calls. Similarly, NaN payload bits are preserved in the wire representation
+// and do not distinguish evaluated NaN values.
 message PrimitiveValue {
   oneof value {
     option (buf.validate.oneof).required = true;
@@ -685,13 +733,25 @@ message Action {
 // bind it to a local. No user declaration or visible row is created. Class
 // identity and rows referencing it outlive the lexical binding.
 message Fresh {
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   optional uint32 sort_id = 2 [(buf.validate.field).required = true]; // index into sorts
 }
 
 // Evaluate once and bind the result to a local. This does not create a global.
 message ActionLet {
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   optional uint32 value = 2 [(buf.validate.field).required = true]; // index into nodes
 }
 
@@ -748,8 +808,8 @@ message SetCost {
 // Callable names are unique across Constructor, Function, Relation and
 // UserDefinedPrimitive, including ambient builtin primitives. Equality sorts
 // and primitive sorts occupy distinct nominal namespaces, selected by Sort's
-// kind. Equal spellings may coexist across namespaces. Compatible resends retain
-// the definition; conflicts within a namespace never shadow definitions.
+// kind, and may share a spelling with each other. Neither can use the same
+// name as a callable. Compatible resends retain the existing definition.
 // Optional documentation does not affect semantic identity.
 // Absent and explicitly empty documentation remain distinct.
 // param_names supplies optional display names for fixed positional inputs.
@@ -762,10 +822,10 @@ message SetCost {
 // declarations do not replace the retained list.
 // Table naming is a reflective String selector, distinct from the callable key.
 // Absence is a soft default of that key. Explicit public aliases take priority
-// over soft defaults; public_alias=key differs from absence, while
-// default_name=key is compatible with absence. Empty strings are valid. Live
-// public aliases and live soft defaults are each unique; an alias may shadow a
-// soft default. Structural references, including table commands, use keys.
+// over soft defaults; a present table_name equal to the key remains explicit.
+// Empty reflective strings are valid. Live public aliases and live soft
+// defaults are each unique; an alias may shadow a soft default. Structural
+// references, including table commands, use callable keys.
 
 // A concrete constructor whose output is an equality sort.
 message Constructor {
@@ -774,9 +834,15 @@ message Constructor {
     message: "parameter names must cover every fixed input"
     expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
   };
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
-  uint32 output = 3; // index into the enclosing `sorts`
+  optional uint32 output = 3 [(buf.validate.field).required = true]; // index into the enclosing `sorts`
   // Optional static cost: a finite, closed, inert value of the handle's cost
   // sort C. Decode it structurally; never evaluate a primitive/table lookup or
   // depend on declaration installation order. PrimitiveValue payloads encode
@@ -797,10 +863,9 @@ message Constructor {
     }
   }];
 
-  oneof table_name {
-    string public_alias = 12;
-    string default_name = 13;
-  }
+  optional string table_name = 12;
+  reserved 13;
+  reserved "public_alias", "default_name";
 }
 
 // A concrete table-backed function.
@@ -810,9 +875,15 @@ message Function {
     message: "parameter names must cover every fixed input"
     expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
   };
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
-  uint32 output = 3; // index into the enclosing `sorts`
+  optional uint32 output = 3 [(buf.validate.field).required = true]; // index into the enclosing `sorts`
 
   // Deferred code bound only over old and new, including in exported
   // declarations. Absent asserts equality on conflict.
@@ -828,10 +899,9 @@ message Function {
     }
   }];
 
-  oneof table_name {
-    string public_alias = 12;
-    string default_name = 13;
-  }
+  optional string table_name = 12;
+  reserved 13;
+  reserved "public_alias", "default_name";
 }
 
 // A concrete set of tuples, inserted by an action call and matched by row existence.
@@ -843,7 +913,13 @@ message Relation {
     message: "parameter names must cover every fixed input"
     expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
   };
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
 
   optional string doc = 9;
@@ -854,10 +930,9 @@ message Relation {
     }
   }];
 
-  oneof table_name {
-    string public_alias = 12;
-    string default_name = 13;
-  }
+  optional string table_name = 12;
+  reserved 13;
+  reserved "public_alias", "default_name";
 }
 
 // A concrete program-defined computed function, distinct from Primitive.
@@ -870,9 +945,15 @@ message UserDefinedPrimitive {
     message: "parameter names must cover every fixed input"
     expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.inputs)"
   };
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
-  uint32 output = 3; // index into the enclosing `sorts`
+  optional uint32 output = 3 [(buf.validate.field).required = true]; // index into the enclosing `sorts`
   // Deferred code bound only over _0, _1, ... for the inputs in declaration
   // order, including in an exported declaration.
   optional uint32 body = 4 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
@@ -892,6 +973,15 @@ message UserDefinedPrimitive {
 // contents, execution mode and creation settings, and is never part of Program,
 // Freeze or input history. Implementations and value codecs remain external.
 message BuiltinCatalog {
+  option (buf.validate.message).cel = {
+    id: "builtin_catalog.disjoint_sort_and_callable_names"
+    message: "sort and callable names must be disjoint"
+    expression:
+      "[this.primitives.map(p, p.name)].all(names, "
+      "this.primitive_sorts.all(s, !(s.name in names)) && "
+      "this.sorts.all(s, (!has(s.eq) || !(s.eq in names)) && "
+      "(!has(s.primitive) || !(s.primitive.name in names))))"
+  };
   option (buf.validate.message).cel = {
     id: "builtin_catalog.sort_references"
     message: "sort children must index the catalog sort arena"
@@ -916,7 +1006,13 @@ message BuiltinCatalog {
 // A backend-provided sort family, including nullary scalar sorts. Every
 // reference uses PrimitiveSortRef, with exactly arity arguments.
 message PrimitiveSort {
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   uint32 arity = 2;
   optional string doc = 4;
 }
@@ -929,7 +1025,13 @@ message Primitive {
     message: "parameter names must cover every fixed input"
     expression: "size(this.param_names) == 0 || size(this.param_names) == size(this.signature.inputs)"
   };
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   GenericSignature signature = 2 [(buf.validate.field).required = true];
   optional string doc = 5;
   // Only signature.inputs have names. Repeated varargs positions are unnamed.
@@ -998,7 +1100,7 @@ message Rule {
   bool include_subsumed = 7;
 
   // Documentation does not establish rule identity.
-  optional string doc = 9 [(buf.validate.field).string.min_len = 1];
+  optional string doc = 9;
 }
 
 // A stored query and ordered action list.
@@ -1030,8 +1132,8 @@ enum RuleEvalMode {
 // Match lhs and conditions together in one query binder. For each match,
 // evaluate rhs in that binder and unify its value with the matched lhs value.
 message Rewrite {
-  uint32 lhs = 2; // index into the enclosing `nodes`
-  uint32 rhs = 3; // index into the enclosing `nodes`
+  optional uint32 lhs = 2 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
+  optional uint32 rhs = 3 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
   reserved 4;
   repeated Fact conditions = 6;
   // Requires lhs to address a Constructor row. Functions and Relations cannot
@@ -1043,8 +1145,8 @@ message Rewrite {
 // and its own query binder, following Rewrite's match/evaluate/unify semantics.
 // Neither direction subsumes.
 message BiRewrite {
-  uint32 lhs = 2; // index into the enclosing `nodes`
-  uint32 rhs = 3; // index into the enclosing `nodes`
+  optional uint32 lhs = 2 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
+  optional uint32 rhs = 3 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
   reserved 4;
   repeated Fact conditions = 6;
 }
@@ -1063,7 +1165,13 @@ message Ruleset {
 // An addition with zero rules can establish an empty named set. Inside a
 // Loop, Run can select an existing named set or an inline Ruleset.
 message AddRules {
-  string name = 1;
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this == '' || (this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'))"
+  }];
   repeated Rule rules = 2;
 }
 
@@ -1074,7 +1182,13 @@ message RulesetSelection {
     option (buf.validate.oneof).required = true;
 
     Ruleset ruleset = 1;
-    string name = 2;
+    string name = 2 [(buf.validate.field).cel = {
+      id: "egglog.identifier"
+      message: "must be an Egglog identifier"
+      expression:
+        "this == '' || (this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+        "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'))"
+    }];
   }
 }
 
@@ -1139,7 +1253,8 @@ message Command {
 // sort. Evaluate value before replacing the old value. A self-read sees the old
 // value; failed evaluation retains it and any completed prefix effects. Sequential
 // same-sort assignments overwrite.
-// The slot's type exists after setup even if this command never executes.
+// An assignment establishes a global only after the value is evaluated and
+// the write succeeds. References to its type do not assign it.
 // Initializers can read preceding locals from their command list.
 // Reassignment contributes to loop progress through ordinary write tracking.
 message Let {
@@ -1172,7 +1287,13 @@ message Prove {
 // Request a proof for an existing witness of this declared constructor. The
 // target is a name, not an evaluated call or arguments that insert a witness.
 message ProveExists {
-  string constructor = 1 [(buf.validate.field).string.min_len = 1];
+  string constructor = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
 }
 
 // Execute one step of the ordered union of selections with one scheduler.
@@ -1184,7 +1305,13 @@ message ProveExists {
 message Run {
   repeated RulesetSelection rulesets = 1;
   // Empty means no scheduler; otherwise names a BindScheduler instance.
-  string scheduler = 2;
+  string scheduler = 2 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this == '' || (this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'))"
+  }];
 }
 
 // Bind a stateful scheduler. Enclosing scheduler names are visible inside
@@ -1192,7 +1319,13 @@ message Run {
 // expires at the end of its Seq or loop iteration; a top-level binding survives
 // the request. Name expiry does not destroy the scheduler instance.
 message BindScheduler {
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   BackOff back_off = 2 [(buf.validate.field).required = true];
 }
 
@@ -1220,7 +1353,13 @@ message KeepBest {
   repeated string tables = 1 [
     packed = false,
     (buf.validate.field).repeated.min_items = 1,
-    (buf.validate.field).repeated.items.string.min_len = 1
+    (buf.validate.field).repeated.items.cel = {
+      id: "egglog.identifier"
+      message: "must be an Egglog identifier"
+      expression:
+        "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+        "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+    }
   ];
   Extractor extractor = 2 [
     (buf.validate.field).required = true,
@@ -1229,7 +1368,13 @@ message KeepBest {
 
   // Host-registered model name, subject to Extract's C/D/algorithm contract.
   // Empty requests the host default, which need not support every C.
-  string cost_model = 3;
+  string cost_model = 3 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this == '' || (this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'))"
+  }];
 }
 
 // Extract ordered roots using the selected algorithm and host cost model.
@@ -1259,7 +1404,13 @@ message Extract {
   // numeric casts or automatic domain adapters occur; a default model is not
   // promised for every C. The host default also specifies its accepted C,
   // result D and supported algorithms.
-  string cost_model = 4;
+  string cost_model = 4 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this == '' || (this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'))"
+  }];
 }
 
 // Extraction algorithms; UNSPECIFIED is invalid.
@@ -1278,7 +1429,7 @@ enum Extractor {
 // original derivations or promise equivalent proof results.
 //
 // Include every installed declaration and nominal equality sort, even unused,
-// and every global slot as a binding node, including unset slots. Include only
+// and every assigned global as a binding node. Include only
 // referenced primitive/structural sorts and their children, not backend inventory,
 // and preserve current named rulesets and their ordered rule values,
 // including empty sets. A shared value appears in each relevant set.
@@ -1296,7 +1447,7 @@ enum Extractor {
 //
 // Emit one AddRules per persistent named selection, with its active members
 // in order, including empty selections. Then emit reconstruction actions and
-// assignments to populated global slots. No queries, Runs or loops execute.
+// assignments to globals. No queries, Runs or loops execute.
 //
 // Immediately after AddRules, emit the complete prefix of typed Action.fresh
 // commands, one for each canonical class, including grounded, empty, and
@@ -1314,9 +1465,9 @@ enum Extractor {
 // Unit outputs, with Set after referenced class identities are established.
 // Do not evaluate a function lookup to reconstruct its own row. Then restore
 // explicit SetCost annotations (including zero), and subsume retained rows
-// with that flag. Assign each populated global once. Unset globals still have
-// binding nodes. Restore each canonical row once; a fresh compatible handle
-// must not depend on conflict merges. Compare restored state up to a bijection
+// with that flag. Assign each global once. Saved code can reference unassigned
+// globals. Restore each canonical row once without depending on conflict merges.
+// Compare restored state up to a bijection
 // of class identities per sort, not by byte identity.
 // Exported values use exact PrimitiveValue payloads and shared class references,
 // not primitive calls, function lookups or extraction. Lambda bodies and saved
@@ -1339,7 +1490,13 @@ message GetTableSizes {
   // Empty selects all visible tables.
   repeated string tables = 1 [
     packed = false,
-    (buf.validate.field).repeated.items.string.min_len = 1
+    (buf.validate.field).repeated.items.cel = {
+      id: "egglog.identifier"
+      message: "must be an Egglog identifier"
+      expression:
+        "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+        "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+    }
   ];
 }
 
@@ -1350,7 +1507,13 @@ message GetTableSizes {
 // extraction/encoding errors still fail the command without a partial output.
 // Earlier outputs/effects remain on error, and later commands do not run.
 message GetTableRows {
-  string table = 1 [(buf.validate.field).string.min_len = 1];
+  string table = 1 [(buf.validate.field).cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+  }];
   // Absent selects every row; present zero selects no rows. The table must
   // exist even when no rows are selected.
   optional uint64 max_rows = 2;
@@ -1362,7 +1525,13 @@ message GetTableStats {
   // Empty selects all visible tables.
   repeated string tables = 1 [
     packed = false,
-    (buf.validate.field).repeated.items.string.min_len = 1
+    (buf.validate.field).repeated.items.cel = {
+      id: "egglog.identifier"
+      message: "must be an Egglog identifier"
+      expression:
+        "this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+        "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$')"
+    }
   ];
 }
 
@@ -1403,7 +1572,14 @@ message Seq {
 // Inspect selected registered rule query plans without executing or advancing
 // cursors. Unknown groups select no rules, as for Run. Returns Diagnostic.
 message Explain {
-  repeated string groups = 1;
+  // The empty name selects the default ruleset.
+  repeated string groups = 1 [(buf.validate.field).repeated.items.cel = {
+    id: "egglog.identifier"
+    message: "must be an Egglog identifier"
+    expression:
+      "this == '' || (this.matches('^[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\":@][^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000();\"]*$') && "
+      "!(this in ['_', 'true', 'false', 'NaN', 'inf', '-inf']) && !this.matches('^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'))"
+  }];
 }
 
 // ---------------------------------------------------------------------------
@@ -2001,7 +2177,7 @@ message ExtractedRoot {
 // The term and any cost are finite, closed data. Lambda bodies are separately
 // scoped code.
 message ExtractedTerm {
-  uint32 term = 1; // index into `RunProgramOutput.nodes`
+  optional uint32 term = 1 [(buf.validate.field).required = true]; // index into `RunProgramOutput.nodes`
 
   // Finite, closed inert PrimitiveValue data, never an evaluated expression.
   // Its sort_id selects the model's result sort D in RunProgramOutput.sorts,
@@ -2067,7 +2243,7 @@ message TableStats {
 
 // Exact column type and its distinct-value count; no textual type reconstruction.
 message ColumnStats {
-  uint32 sort = 1; // index into `RunProgramOutput.sorts`
+  optional uint32 sort = 1 [(buf.validate.field).required = true]; // index into `RunProgramOutput.sorts`
   uint64 distinct_count = 2;
 }
 

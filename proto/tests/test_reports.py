@@ -68,9 +68,9 @@ class ReportSchemaTests(unittest.TestCase):
             ],
             nodes=[ir.Node(sort_id=0, kind=Oneof("primitive_value", ir.PrimitiveValue(value=Oneof("i64", 1))))],
             constructors=[ir.Constructor(name="C", output=1)],
-            functions=[ir.Function(name="f")],
+            functions=[ir.Function(name="f", output=0)],
             relations=[ir.Relation(name="R")],
-            user_defined_primitives=[ir.UserDefinedPrimitive(name="p", body=0)],
+            user_defined_primitives=[ir.UserDefinedPrimitive(name="p", body=0, output=0)],
             commands=[ir.Command(kind=Oneof("add_rules", ir.AddRules(rules=[ir.Rule(
                 kind=Oneof("rule", ir.RuleBody(actions=[ir.Action(kind=Oneof("term", 0))])),
                 eval_mode=ir.RuleEvalMode.SEMINAIVE,

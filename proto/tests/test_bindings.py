@@ -25,9 +25,9 @@ class SemanticHeaderTests(unittest.TestCase):
                 self.assertEqual(ir.CreateEGraphRequest.from_binary(creation.to_binary()), creation)
 
 
-    def test_user_namespaces_resolve_primitive_sort_refs_ambiently(self):
+    def test_sort_kinds_may_share_a_name_but_callables_may_not(self):
         callable_ = ir.Constructor(
-            name="Pair", inputs=[1], output=0,
+            name="MakePair", inputs=[1], output=0,
         )
         sorts = [
             ir.Sort(kind=Oneof("eq", "Pair")),
@@ -36,11 +36,16 @@ class SemanticHeaderTests(unittest.TestCase):
         program = ir.Program(sorts=sorts, constructors=[callable_])
         validate(program)
         self.assertEqual(ir.Program.from_binary(program.to_binary()), program)
+        for sort in sorts:
+            with self.subTest(kind=sort.kind.field), self.assertRaises(ValidationError):
+                validate(ir.Program(sorts=[sort], constructors=[
+                    ir.Constructor(name="Pair", output=0),
+                ]))
 
-    def test_equality_and_global_setup_roots_need_no_declaration(self):
+    def test_equality_sorts_and_unassigned_binding_nodes_are_valid_wire(self):
         program = ir.Program(
             sorts=[ir.Sort(kind=Oneof("eq", "Math"), doc="A nominal type")],
-            nodes=[ir.Node(sort_id=0, kind=Oneof("binding", name)) for name in ("", "x", "λ")],
+            nodes=[ir.Node(sort_id=0, kind=Oneof("binding", name)) for name in ("x", "λ")],
         )
         validate(program)
         self.assertFalse(program.commands)

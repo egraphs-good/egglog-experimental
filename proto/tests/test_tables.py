@@ -33,21 +33,20 @@ class TableSchemaTests(unittest.TestCase):
             (ir.Function, "f"),
             (ir.Relation, "R"),
         ):
-            for prefix in [None] + [
-                Oneof(arm, name)
-                for arm in ("public_alias", "default_name")
-                for name in ("", callable_name, "other-prefix")
-            ]:
-                table = table_type(name=callable_name, table_name=prefix)
+            fields = {} if table_type is ir.Relation else {"output": 0}
+            for prefix in (None, "", callable_name, "free-form alias"):
+                table = table_type(name=callable_name, table_name=prefix, **fields)
                 validate(table)
                 for decoded in (
                     table_type.from_binary(table.to_binary()),
                     table_type.from_json(table.to_json()),
                 ):
                     self.assertEqual(decoded, table)
-                    self.assertEqual(decoded.table_name, prefix)
+                    self.assertEqual(decoded.has_field("table_name"), prefix is not None)
+                    if prefix is not None:
+                        self.assertEqual(decoded.table_name, prefix)
         with self.assertRaises(TypeError):
-            ir.UserDefinedPrimitive(name="p", body=0, table_name=Oneof("public_alias", ""))
+            ir.UserDefinedPrimitive(name="p", body=0, table_name="")
 
     def test_internal_parent_is_not_public_sort_metadata(self):
         sort = ir.Sort(kind=Oneof("eq", "S"))
