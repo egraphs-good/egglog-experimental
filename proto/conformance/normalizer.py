@@ -85,6 +85,8 @@ def normalize(program):
         kind = node.WhichOneof("kind")
         if not node.HasField("sort_id"):
             raise UnsupportedProgram("node sort_id must be explicit")
+        if not 0 <= node.sort_id < len(program.sorts):
+            raise UnsupportedProgram(f"sort reference out of bounds: {node.sort_id}")
         if kind == "get_cost" and (
             node.get_cost >= index or not program.nodes[node.get_cost].HasField("call")
         ):
@@ -244,8 +246,6 @@ def normalize(program):
             continue
         if kind not in {"var", "primitive_value"}:
             raise UnsupportedProgram("unanchored call")
-        if not 0 <= node.sort_id < len(program.sorts):
-            raise UnsupportedProgram("unanchored leaf sort out of bounds")
         key_node = type(node)()
         key_node.CopyFrom(node)
         key_node.sort_id = 0

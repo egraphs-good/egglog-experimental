@@ -171,6 +171,10 @@ class OrderingTests(unittest.TestCase):
         self.assertEqual(len(normalized.sorts), len(original.sorts))
         self.assertEqual(normalize(normalized), normalized)
 
+        original.nodes.add(sort_id=len(original.sorts), binding="invalid")
+        with self.assertRaisesRegex(UnsupportedProgram, "sort reference out of bounds"):
+            normalize(original)
+
     def test_shared_and_copied_scalars_compare_equal(self):
         shared = Program()
         for sort, payload in (
