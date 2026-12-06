@@ -67,14 +67,15 @@ identifies the declaration.
 
 `Node.var` is local to its query, command list, rule firing or deferred-code
 binder. `Node.binding` reads a global of the expected sort. The same spelling
-can appear in both. `Let{binding,value}` addresses a binding-node index
-without reading it, evaluates the value, then assigns it. The first successful
-assignment establishes the global and its sort. Reassignment at the same
-sort is allowed, including inside loops. A conflicting write fails. Evaluation
-fails when the global has no value at the expected sort, and a query reading it
-has no match. Unused binding nodes have no effect. Rule
-actions capture global reads in the query. Deferred code follows its own
-read/effect context.
+can appear in both. A global is assigned once by a top-level `Command.let`.
+The initializer can read preceding locals, and its target becomes available
+only if initialization succeeds. A second assignment or a reachable read
+of an unassigned or incorrectly typed global rejects preparation before
+execution. Unused binding nodes have no effect. Rule actions capture global
+reads in the query. Declaration bodies, including function merges and
+computed primitives, use their parameters. Pass a global value through a
+call argument or capture it in a partial application. For mutable state,
+use a zero-argument function with a merge policy such as `:merge new`.
 
 `AddRules{name,rules}` adds membership at its position in the command stream.
 Re-adding the same structural rule to the same set has no effect. The order of
@@ -194,7 +195,9 @@ oneof. The old fallback field has been removed.
 Extraction returns finite representatives. `GetTableRows`, `GetTableSizes` and
 `GetTableStats` return structured observations. A table cell without a finite
 representative is explicitly unavailable rather than a fabricated expression.
-`Freeze` preserves the complete logical graph instead.
+`Freeze` preserves the complete logical graph instead. `KeepBest` retains
+assigned globals and their available constructor representatives alongside
+the selected rows. An assigned empty class remains bound.
 
 Stored constructor cost annotations have a creation-selected type C. Registered
 extraction models can return a separate result type D. Model implementations

@@ -104,7 +104,9 @@ message Program {
       "!this.user_defined_primitives.exists(d, d.name == t.call.func) && "
       "this.constructors.all(d, d.name != t.call.func || d.output == t.sort_id))))"
   };
-  // Nested command roots, order and installed bindings are checked by the receiver.
+  // Nested command roots, structural sort equivalence, command order and
+  // installed bindings are checked by the receiver. CEL only checks local
+  // reference bounds; reachable reads also depend on the handle.
   option (buf.validate.message).cel = {
     id: "program.let_roots"
     message: "Let must address a binding node and an in-range value"
@@ -384,14 +386,11 @@ message FuncSort {
 //  Every variable must belong to its use's binder.
 // - Binding nodes refer to immutable globals, independent of lexical binders.
 //  Except as a Let target, a reachable reference must agree with the sort
-//  assigned on the handle or by a preceding Let in command order. Deferred
-//  declarations do not execute at setup. Check their reachable binding reads
-//  at a command that can use the body, including previously installed callees.
-//  An unused declaration body may retain an unassigned typed reference.
-//  Check saved and inline rules at the containing command.
-//  Missing or mismatched bindings
-//  reject preparation before execution. Rule actions capture global reads in
-//  the query. Deferred code obeys its own read/effect context.
+//  assigned on the handle or by a preceding Let in command order. Declaration
+//  bodies, including function merges and computed primitive bodies, cannot
+//  read globals. Check saved and inline rules at their containing command.
+//  Missing or mismatched bindings reject preparation before execution. Rule
+//  actions capture global reads in the query.
 // - Function merges, primitives and lambda bodies use only their own binders
 //  (see those messages). Their bodies and transitive callees must be legal in
 //  each execution context. Hosts publish ambient primitive capabilities;
@@ -960,7 +959,8 @@ message UserDefinedPrimitive {
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
   optional uint32 output = 3 [(buf.validate.field).required = true]; // index into the enclosing `sorts`
   // Deferred code bound only over _0, _1, ... for the inputs in declaration
-  // order, including in an exported declaration.
+  // order, including in an exported declaration. Pass global values as call
+  // arguments or capture them in a partial application.
   optional uint32 body = 4 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
 
   optional string doc = 9;
@@ -1266,7 +1266,10 @@ message Command {
 // action locals in Program.commands.
 // A duplicate name, even at another sort, rejects preparation before effects.
 // If the initializer fails, the target stays unassigned and may be retried in
-// a subsequent request. Earlier completed effects remain visible.
+// a subsequent request. Earlier completed effects remain visible. Duplicate
+// assignments are checked by the receiver; an input history can contain a
+// failed initializer and its retry. Use a zero-argument Function with a
+// merge policy for mutable state.
 message Let {
   optional uint32 binding = 1 [(buf.validate.field).required = true];
   optional uint32 value = 2 [(buf.validate.field).required = true];
@@ -1447,9 +1450,7 @@ enum Extractor {
 // including empty sets. A shared value appears in each relevant set.
 // Omit rules retained only in private registration caches. Backend builtin
 // descriptors remain in GetBuiltins.
-// Include saved code and its dependencies without executing it. An unused
-// declaration can retain an unread, unassigned binding dependency. Its
-// restored body remains inert until the dependency is assigned and used.
+// Include saved code and its dependencies without executing it.
 // Host implementations/codecs remain external. Reconstruction sorts are
 // concrete; builtin declarations and signature-pattern arenas are not copied.
 //

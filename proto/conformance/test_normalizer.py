@@ -404,7 +404,8 @@ class OrderingTests(unittest.TestCase):
         late_anchor = type(commands[2])()
         late_anchor.CopyFrom(commands[2])
         del commands[2]
-        commands.insert(4, late_anchor)
+        first_row = next(i for i, command in enumerate(commands) if command.action.HasField("union"))
+        commands.insert(first_row + 1, late_anchor)
         with self.assertRaisesRegex(AssertionError, "expected complete Fresh prefix"):
             assert_snapshot(export)
 
