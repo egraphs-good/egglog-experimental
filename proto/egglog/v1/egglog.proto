@@ -699,7 +699,7 @@ message Unit {}
 // a command list gets a fresh binder per execution, including each loop
 // iteration. A nested command list has its own binder and does not inherit
 // locals. Fail does not introduce a binder. Command.let may copy a local into
-// a global slot. Queries and saved code do not capture command-list locals.
+// a global binding. Queries and saved code do not capture command-list locals.
 message Action {
   reserved 3, 7;
 
@@ -1249,7 +1249,7 @@ message Command {
   }
 }
 
-// Assign a global slot at this command's position, including inside Loop, Seq or Fail.
+// Assign a global binding at this command's position, including inside Loop, Seq or Fail.
 // binding must directly index a Node.binding; value must have the same resolved
 // sort. Evaluate value before replacing the old value. A self-read sees the old
 // value; failed evaluation retains it and any completed prefix effects. Sequential
@@ -1458,7 +1458,7 @@ enum Extractor {
 // container references without selecting representatives or ordering rows by
 // class dependencies. To restore a constructor row, evaluate its Call over
 // those references and union its result with its recorded output class. Fresh
-// creates no visible user table or global slot. Proof implementations may use
+// creates no visible user table or global binding. Proof implementations may use
 // private witnesses with distinct identities; these are never user rows and
 // do not restore original derivations.
 //

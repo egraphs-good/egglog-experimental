@@ -127,12 +127,12 @@ carry opaque bytes and explicit child references. Computation uses `Call` or
 intrinsic `Apply{function,args}`. There is no public application primitive;
 frontends can wrap Apply in deferred code for first-class callbacks.
 Container variants enumerate formed value representations. Frontends must
-handle each variant they support explicitly. In evaluated inputs, the
-container, BigInt, BigRat, and Rational payloads evaluate to the same values as
-their corresponding builtin constructions. Container children evaluate in
-order, with each map key before its value. The Maybe variant is an
-egglog-experimental extension. The wire preserves all IEEE-754 bits. Egglog
-value equality identifies different NaN payloads and the two signed zeroes.
+handle each variant they support explicitly. In evaluated inputs, each of the
+six container variants produces the same value as its corresponding builtin
+construction over the same children in the same order. Each map key evaluates
+before its value. The Maybe variant is an egglog-experimental extension. The
+wire preserves all IEEE-754 bits. Egglog value equality identifies different
+NaN payloads and the two signed zeroes.
 
 Node sharing compresses the wire representation. Each evaluated use behaves
 like its own copy of the subtree, including reads, effects and failures.
@@ -153,9 +153,9 @@ merges two values of the same nominal equality sort.
 class of a specified equality sort. They introduce immutable lexical names
 for the rest of the command list or rule firing. Each loop iteration starts
 with a new binder. Nested command lists have their own binder, while `Fail`
-uses the surrounding binder. `Command.let` can copy a local into a global
-slot. A local expires with its scope. The allocated class and any rows
-referencing it can survive.
+uses the surrounding binder. `Command.let` can assign a local value to a
+global binding. A local expires with its scope. The allocated class and any
+rows referencing it can survive.
 
 ## Results and observations
 
@@ -254,6 +254,17 @@ selected handle. A scope inside one Program could not reproduce that timing
 because all declarations are installed before its first command. Host
 and transport failures surface separately from the terminal Error frames for
 submitted commands.
+
+The default single-result tree extractor breaks equal-cost ties in native
+best-term order. Multi-variant tree extraction and named host cost models
+use variant order, so their first term can differ when costs tie.
+
+The Text adapter lowers each `for` to an inline `Run`. Repeated identical
+bodies share their semi-naive progress in the wire engine, as they did with
+the old named lowering. In native Egglog, the macro creates a separate rule
+for each occurrence. For example, two identical `for` bodies that each add
+one to a counter starting at zero give two natively and one through the wire
+engine.
 
 Builtin and provider-registered primitive sorts use the same catalog. Receivers
 still need matching codecs to interpret exact payloads and follow their child
