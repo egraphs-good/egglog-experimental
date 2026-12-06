@@ -386,9 +386,10 @@ message FuncSort {
 //  Except as a Let target, a reachable reference must agree with the sort
 //  assigned on the handle or by a preceding Let in command order. Deferred
 //  declarations do not execute at setup. Check their reachable binding reads
-//  at the command using the declaration; all retained declarations must have
-//  their dependencies assigned by the end of preparation. Check saved and
-//  inline rules at the containing command. Missing or mismatched bindings
+//  at a command that can use the body, including previously installed callees.
+//  An unused declaration body may retain an unassigned typed reference.
+//  Check saved and inline rules at the containing command.
+//  Missing or mismatched bindings
 //  reject preparation before execution. Rule actions capture global reads in
 //  the query. Deferred code obeys its own read/effect context.
 // - Function merges, primitives and lambda bodies use only their own binders
@@ -1446,7 +1447,9 @@ enum Extractor {
 // including empty sets. A shared value appears in each relevant set.
 // Omit rules retained only in private registration caches. Backend builtin
 // descriptors remain in GetBuiltins.
-// Include saved code and its dependencies without executing it.
+// Include saved code and its dependencies without executing it. An unused
+// declaration can retain an unread, unassigned binding dependency. Its
+// restored body remains inert until the dependency is assigned and used.
 // Host implementations/codecs remain external. Reconstruction sorts are
 // concrete; builtin declarations and signature-pattern arenas are not copied.
 //
