@@ -153,18 +153,18 @@ output {
     snapshot {
       options { cost_sort: 1 seminaive: true }
       program {
-        nodes { sort_id: 0 binding: "sum" }
         nodes { sort_id: 0 var: "__snapshot_class_0" }
         nodes { sort_id: 0 var: "__snapshot_class_1" }
         nodes { sort_id: 0 var: "__snapshot_class_2" }
         nodes { sort_id: 1 primitive_value { i64: 2 } }
-        nodes { sort_id: 0 call { func: "Num" args: 4 } }
+        nodes { sort_id: 0 call { func: "Num" args: 3 } }
         nodes { sort_id: 1 primitive_value { i64: 3 } }
-        nodes { sort_id: 0 call { func: "Num" args: 6 } }
+        nodes { sort_id: 0 call { func: "Num" args: 5 } }
         nodes { sort_id: 1 primitive_value { i64: 5 } }
-        nodes { sort_id: 0 call { func: "Num" args: 8 } }
-        nodes { sort_id: 0 call { func: "Add" args: 1 args: 2 } }
-        nodes { sort_id: 1 call { func: "value" args: 3 } }
+        nodes { sort_id: 0 call { func: "Num" args: 7 } }
+        nodes { sort_id: 0 call { func: "Add" args: 0 args: 1 } }
+        nodes { sort_id: 1 call { func: "value" args: 2 } }
+        nodes { sort_id: 0 binding: "sum" }
         nodes { sort_id: 0 var: "e" }
         nodes { sort_id: 1 var: "a" }
         nodes { sort_id: 0 call { func: "Num" args: 13 } }
@@ -199,13 +199,13 @@ output {
         commands { action { fresh { name: "__snapshot_class_0" sort_id: 0 } } }
         commands { action { fresh { name: "__snapshot_class_1" sort_id: 0 } } }
         commands { action { fresh { name: "__snapshot_class_2" sort_id: 0 } } }
-        commands { action { union { lhs: 1 rhs: 5 } } }
-        commands { action { union { lhs: 2 rhs: 7 } } }
-        commands { action { union { lhs: 3 rhs: 9 } } }
-        commands { action { union { lhs: 3 rhs: 10 } } }
-        commands { action { set { value: 8 target: 11 } } }
-        commands { action { subsume: 10 } }
-        commands { let { binding: 0 value: 3 } }
+        commands { action { union { lhs: 0 rhs: 4 } } }
+        commands { action { union { lhs: 1 rhs: 6 } } }
+        commands { action { union { lhs: 2 rhs: 8 } } }
+        commands { action { union { lhs: 2 rhs: 9 } } }
+        commands { action { set { value: 7 target: 10 } } }
+        commands { action { subsume: 9 } }
+        commands { let { binding: 11 value: 2 } }
         functions { name: "value" inputs: 0 output: 1 }
       }
     }
