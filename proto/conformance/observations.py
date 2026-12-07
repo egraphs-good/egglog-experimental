@@ -4,8 +4,6 @@
 def assert_snapshot(snapshot):
     """Check identities and retained rows for the constant-folding fixture."""
     program = snapshot.program
-    cost_sort = program.sorts[snapshot.options.cost_sort]
-    assert cost_sort.WhichOneof("kind") == "primitive" and cost_sort.primitive.name == "i64"
     assert snapshot.options.seminaive
 
     # Allocate all three classes before restoring rows and globals, then

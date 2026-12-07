@@ -9,19 +9,6 @@ from gen.python.egglog.v1 import egglog_pb as ir
 
 
 class HistorySchemaTests(unittest.TestCase):
-    def test_recording_is_default_off_outside_logical_options(self):
-        self.assertFalse(ir.CreateEGraphRequest().record_history)
-        self.assertEqual(ir.CreateEGraphRequest().to_binary(), b"")
-        self.assertEqual(ir.CreateEGraphRequest(record_history=True).to_binary(), b"\x38\x01")
-        self.assertNotIn("record_history", ir.EGraphOptions.__annotations__)
-
-    def test_get_history_selects_one_graph(self):
-        for handle in (0, 1, 2**64 - 1):
-            with self.subTest(handle=handle):
-                request = ir.GetHistoryRequest(egraph_id=handle)
-                validate(request)
-                self.assertEqual(type(request).from_binary(request.to_binary()), request)
-
     def test_history_preserves_addition_order_and_named_and_inline_runs(self):
         fact = ir.Fact(kind=Oneof("eq", ir.Equality(lhs=0, rhs=1)))
         rule = ir.Rule(

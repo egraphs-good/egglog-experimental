@@ -113,7 +113,7 @@ memory between frontend and backend. Calls name one exact definition; the IR
 does not perform overload selection or implicit conversion. Frontends resolve
 surface syntax such as `+` and retain their own language presentation mappings.
 
-`GetBuiltins` returns the configured backend's graph-independent catalog.
+The configured backend exposes its graph-independent `BuiltinCatalog`.
 Programs, snapshots and history do not include builtin descriptions. The catalog
 supports offline authoring and binding generation, but does not ship primitive
 implementations or codecs.
@@ -162,7 +162,7 @@ rows referencing it can survive.
 
 ## Results and observations
 
-`RunProgram` streams output frames followed by completion, or a terminal error.
+The host API streams output frames followed by completion, or a terminal error.
 Output frames own their node/sort arenas. An escaping error may include a compact
 `Program` containing the offending rule, command or definition and its reachable
 nodes, sorts and user declarations. `ErrorSite.path` locates an authored construct
@@ -203,9 +203,9 @@ the selected rows. The requested cost model ranks the selected table cells.
 Globals outside that selection keep an ordinary representative where one
 exists, and an assigned empty class remains bound.
 
-Stored constructor cost annotations have a creation-selected type C. Registered
-extraction models can return a separate result type D. Model implementations
-and ordering remain outside the protocol; requests select a registered model.
+Static and assigned constructor costs are `i64`. A registered extraction model
+can use a different result sort. The host defines implementation and ordering,
+and each extraction command can select a registered model.
 
 Proof responses include a result-local arena of directed normalized rules.
 A proof step references its rule by index. Its premises align with the
@@ -232,36 +232,33 @@ Backend-only sorts, private witnesses, and registration caches do not appear
 as user state.
 
 Reconstruction on a fresh compatible engine uses all snapshot logical options,
-including `execution_mode` and `seminaive`, with `cost_sort` remapped into the
-creation sort arena, then executes the Program. Builtin catalogs, primitive
+including `execution_mode` and `seminaive`, then executes the Program. Builtin catalogs, primitive
 implementations and custom codecs must be compatible. Resources such as thread
 count are chosen by the receiver. Scheduler instances, incremental cursors,
 reports and caches are not restored: this is logical state, not a checkpoint.
 
-Input recording is separately enabled at creation. `GetHistory` returns one
+Input recording is separately enabled at creation. The graph API returns one
 accumulated Program of accepted inputs, including inputs that later failed during
 execution. It omits outcomes and validation-rejected inputs. An accepted failed
 initializer and its retry can both appear, so a log that includes a failure
 need not replay as one Program. Declaration metadata is cumulative. Ordered
 AddRules commands record membership changes and named runs retain their
-references. Each request's action locals remain distinct when inputs are
-combined. Clones retain their prefix and then diverge; destroying a handle
-releases its history.
+references. Each submitted Program's action locals remain distinct when inputs are
+combined. Clones retain their prefix and then diverge. Dropping a graph releases its
+history. Scoped raw mutation invalidates history on the graph and future clones.
 Saved source is an on-demand rendering of this input history. Restoring a prior
 graph uses its recorded prefix, omitting abandoned branches. Push/pop remain
 frontend scope operations, not Program commands.
 
 ## Prototype integrations
 
-The execution prototypes use an in-process `protobuf::Engine`, a text
-Source producer and renderer, and higher-level Python and Rust APIs. The
-service manages graph handles independently of the transport. Clone and Destroy support frontend push/pop by retaining or discarding a
-handle. The text frontend submits the Programs on each side of a push or
-pop separately, so declarations between the boundaries are installed on the
-selected handle. A scope inside one Program could not reproduce that timing
-because all declarations are installed before its first command. Host
-and transport failures surface separately from the terminal Error frames for
-submitted commands.
+The schema contains portable Programs, snapshots, catalogs, and output frames.
+Graph creation, cloning, disposal and history recording are host API operations.
+Frontends implement push/pop by retaining or discarding graph clones. The text
+frontend submits the Programs on each side of a push or pop separately, so
+declarations are installed on the selected graph. All declarations in a Program
+are installed before its first command. API and wire decode failures surface
+separately from terminal Error frames for submitted Programs.
 
 The default single-result tree extractor breaks equal-cost ties in native
 best-term order. Multi-variant tree extraction and named host cost models

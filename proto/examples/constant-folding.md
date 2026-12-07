@@ -29,78 +29,63 @@ has 18 nodes after normalization and includes the separate Freeze request.
 (extract sum 1)
 ```
 
-## Requests and responses
+## Program and output frames
 
-### create.request
+The host creates an e-graph with one thread, seminaive evaluation and input
+recording. Creation options are API arguments. The serialized inputs are
+Programs.
+
+### run Program
 
 ```textproto
+nodes { sort_id: 1 primitive_value { i64: 2 } }
+nodes { sort_id: 0 call { func: "Num" args: 0 } }
+nodes { sort_id: 1 primitive_value { i64: 3 } }
+nodes { sort_id: 0 call { func: "Num" args: 2 } }
+nodes { sort_id: 0 call { func: "Add" args: 1 args: 3 } }
+nodes { sort_id: 0 binding: "sum" }
+nodes { sort_id: 0 var: "e" }
+nodes { sort_id: 1 var: "a" }
+nodes { sort_id: 0 call { func: "Num" args: 7 } }
+nodes { sort_id: 1 var: "b" }
+nodes { sort_id: 0 call { func: "Num" args: 9 } }
+nodes { sort_id: 0 call { func: "Add" args: 8 args: 10 } }
+nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 7 args: 9 } }
+nodes { sort_id: 0 call { func: "Num" args: 12 } }
+nodes { sort_id: 1 call { func: "value" args: 6 } }
+nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 7 args: 9 } }
+nodes { sort_id: 0 call { func: "Num" args: 7 } }
+nodes { sort_id: 0 call { func: "Num" args: 9 } }
+nodes { sort_id: 0 call { func: "Add" args: 16 args: 17 } }
+nodes { sort_id: 0 binding: "sum" }
+nodes { sort_id: 1 primitive_value { i64: 5 } }
+nodes { sort_id: 0 call { func: "Num" args: 20 } }
+nodes { sort_id: 1 call { func: "value" args: 19 } }
+nodes { sort_id: 1 primitive_value { i64: 5 } }
+nodes { sort_id: 0 binding: "sum" }
+sorts { eq: "Math" }
 sorts { primitive { name: "i64" } }
-options { cost_sort: 0 seminaive: true }
-threads: 1
-record_history: true
-```
-
-### create.response
-
-```textproto
-egraph_id: 1
-threads: 1
-```
-
-### run-00.request
-
-```textproto
-egraph_id: 1
-program {
-  nodes { sort_id: 1 primitive_value { i64: 2 } }
-  nodes { sort_id: 0 call { func: "Num" args: 0 } }
-  nodes { sort_id: 1 primitive_value { i64: 3 } }
-  nodes { sort_id: 0 call { func: "Num" args: 2 } }
-  nodes { sort_id: 0 call { func: "Add" args: 1 args: 3 } }
-  nodes { sort_id: 0 binding: "sum" }
-  nodes { sort_id: 0 var: "e" }
-  nodes { sort_id: 1 var: "a" }
-  nodes { sort_id: 0 call { func: "Num" args: 7 } }
-  nodes { sort_id: 1 var: "b" }
-  nodes { sort_id: 0 call { func: "Num" args: 9 } }
-  nodes { sort_id: 0 call { func: "Add" args: 8 args: 10 } }
-  nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 7 args: 9 } }
-  nodes { sort_id: 0 call { func: "Num" args: 12 } }
-  nodes { sort_id: 1 call { func: "value" args: 6 } }
-  nodes { sort_id: 1 call { func: "egglog.core.i64.add" args: 7 args: 9 } }
-  nodes { sort_id: 0 call { func: "Num" args: 7 } }
-  nodes { sort_id: 0 call { func: "Num" args: 9 } }
-  nodes { sort_id: 0 call { func: "Add" args: 16 args: 17 } }
-  nodes { sort_id: 0 binding: "sum" }
-  nodes { sort_id: 1 primitive_value { i64: 5 } }
-  nodes { sort_id: 0 call { func: "Num" args: 20 } }
-  nodes { sort_id: 1 call { func: "value" args: 19 } }
-  nodes { sort_id: 1 primitive_value { i64: 5 } }
-  nodes { sort_id: 0 binding: "sum" }
-  sorts { eq: "Math" }
-  sorts { primitive { name: "i64" } }
-  constructors { name: "Num" inputs: 1 output: 0 }
-  constructors { name: "Add" inputs: 0 inputs: 0 output: 0 }
-  commands { let { binding: 5 value: 4 } }
-  commands {
-    add_rules {
-      rules {
-        rule {
-          actions { union { lhs: 6 rhs: 13 } }
-          actions { set { value: 15 target: 14 } }
-          actions { subsume: 18 }
-          query { eq { lhs: 6 rhs: 11 } }
-        }
-        name: "fold"
-        eval_mode: RULE_EVAL_MODE_SEMINAIVE
+constructors { name: "Num" inputs: 1 output: 0 }
+constructors { name: "Add" inputs: 0 inputs: 0 output: 0 }
+commands { let { binding: 5 value: 4 } }
+commands {
+  add_rules {
+    rules {
+      rule {
+        actions { union { lhs: 6 rhs: 13 } }
+        actions { set { value: 15 target: 14 } }
+        actions { subsume: 18 }
+        query { eq { lhs: 6 rhs: 11 } }
       }
+      name: "fold"
+      eval_mode: RULE_EVAL_MODE_SEMINAIVE
     }
   }
-  commands { run { rulesets { name: "" } } }
-  commands { check { facts { eq { lhs: 19 rhs: 21 } } facts { eq { lhs: 22 rhs: 23 } } } }
-  commands { extract { roots: 24 variants: 1 extractor: EXTRACTOR_TREE } }
-  functions { name: "value" inputs: 0 output: 1 }
 }
+commands { run { rulesets { name: "" } } }
+commands { check { facts { eq { lhs: 19 rhs: 21 } } facts { eq { lhs: 22 rhs: 23 } } } }
+commands { extract { roots: 24 variants: 1 extractor: EXTRACTOR_TREE } }
+functions { name: "value" inputs: 0 output: 1 }
 ```
 
 ### run-00.response-00
@@ -131,13 +116,10 @@ output {
 }
 ```
 
-### freeze.request
+### Freeze Program
 
 ```textproto
-egraph_id: 1
-program {
-  commands { freeze { } }
-}
+commands { freeze { } }
 ```
 
 ### freeze.response-00
@@ -151,7 +133,7 @@ finite representatives.
 output {
   outputs {
     snapshot {
-      options { cost_sort: 1 seminaive: true }
+      options { seminaive: true }
       program {
         nodes { sort_id: 0 var: "__snapshot_class_0" }
         nodes { sort_id: 0 var: "__snapshot_class_1" }
@@ -238,10 +220,7 @@ subsumed `Add` row on the same logical class.
 The next request runs `reject`. Its error frame names the original rule and carries an occurrence path into the compact context.
 
 ```textproto
-egraph_id: 1
-program {
-  commands { run { rulesets { name: "reject" } } }
-}
+commands { run { rulesets { name: "reject" } } }
 ```
 
 ```textproto

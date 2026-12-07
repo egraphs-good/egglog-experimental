@@ -189,7 +189,7 @@ class ExpressionTests(unittest.TestCase):
             ir.Node(sort_id=0, kind=Oneof("call", ir.Call(func="f", args=[0]))),
         ]
         snapshot = ir.EGraphSnapshot(
-            options=ir.EGraphOptions(cost_sort=1),
+            options=ir.EGraphOptions(),
             program=ir.Program(
                 sorts=sorts,
                 nodes=nodes,
@@ -214,7 +214,7 @@ class ExpressionTests(unittest.TestCase):
         ):
             validate(decoded)
             self.assertEqual(decoded, snapshot)
-        snapshot.options.cost_sort = 0
+        snapshot.clear_field("options")
         with self.assertRaises(ValidationError):
             validate(snapshot)
 

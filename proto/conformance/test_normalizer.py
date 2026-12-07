@@ -21,11 +21,10 @@ def example_frames():
     example = (HERE.parent / "examples" / "constant-folding.md").read_text()
     blocks = re.findall(r"^```textproto\n(.*?)^```", example, re.S | re.M)
     frames = (
-        ("create", "CreateEGraphRequest"), ("created", "CreateEGraphResponse"),
-        ("run", "RunProgramRequest"), ("report", "RunProgramResponse"),
+        ("run", "Program"), ("report", "RunProgramResponse"),
         ("extraction", "RunProgramResponse"), ("run_end", "RunProgramResponse"),
-        ("freeze", "RunProgramRequest"), ("snapshot", "RunProgramResponse"),
-        ("freeze_end", "RunProgramResponse"), ("late_run", "RunProgramRequest"),
+        ("freeze", "Program"), ("snapshot", "RunProgramResponse"),
+        ("freeze_end", "RunProgramResponse"), ("late_run", "Program"),
         ("error", "RunProgramResponse"),
     )
     return {label: text_format.Parse(block, TYPES[name]())
@@ -377,9 +376,9 @@ class OrderingTests(unittest.TestCase):
         for message in frames.values():
             sdk_type = getattr(generated, message.DESCRIPTOR.name)
             validate(sdk_type.from_binary(message.SerializeToString()))
-        request = frames["run"].program
+        request = frames["run"]
         self.assertEqual(len(request.nodes), 25)
-        request.commands.extend(frames["freeze"].program.commands)
+        request.commands.extend(frames["freeze"].commands)
         expected = text_format.Parse((HERE / "constant-folding.expected.textproto").read_text(), Program())
         self.assertEqual(len(expected.nodes), 18)
         self.assertEqual(normalize(request), expected)
@@ -395,7 +394,7 @@ class OrderingTests(unittest.TestCase):
         for label in ("run_end", "freeze_end"):
             self.assertTrue(frames[label].HasField("output"))
             self.assertFalse(frames[label].output.outputs)
-        self.assertEqual(frames["late_run"].program.commands[0].run.rulesets[0].name, "reject")
+        self.assertEqual(frames["late_run"].commands[0].run.rulesets[0].name, "reject")
         self.assertEqual(frames["error"].error.context.commands[0].add_rules.name, "reject")
 
     def test_snapshot_rejects_allocating_a_class_after_row_restoration(self):

@@ -25,8 +25,7 @@ def schema_messages(generated):
     return {
         name: message_factory.GetMessageClass(pool.FindMessageTypeByName(f"egglog.v1.{name}"))
         for name in (
-            "Program", "CreateEGraphRequest", "CreateEGraphResponse",
-            "RunProgramRequest", "RunProgramResponse", "GetHistoryRequest",
+            "Program", "RunProgramResponse",
         )
     }
 

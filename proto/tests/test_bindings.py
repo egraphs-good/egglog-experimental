@@ -1,4 +1,4 @@
-"""Semantic declaration namespaces and creation settings."""
+"""Portable schema, declaration namespaces and logical options."""
 
 import json
 import unittest
@@ -8,22 +8,28 @@ from gen.python.egglog.v1 import egglog_pb as ir
 
 
 class SemanticHeaderTests(unittest.TestCase):
-    def test_global_compilation_options_and_creation_no_decomp(self):
-        for seminaive in (None, False, True):
-            for no_decomp in (False, True):
-                options = ir.EGraphOptions(cost_sort=0, seminaive=seminaive)
-                validate(options)
-                restored = ir.EGraphOptions.from_binary(options.to_binary())
-                self.assertEqual(restored, options)
-                self.assertEqual(restored.has_field("seminaive"), seminaive is not None)
-                self.assertIs(restored.seminaive, False if seminaive is None else seminaive)
-                creation = ir.CreateEGraphRequest(
-                    sorts=[ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="i64")))],
-                    options=options, no_decomp=no_decomp,
-                )
-                validate(creation)
-                self.assertEqual(ir.CreateEGraphRequest.from_binary(creation.to_binary()), creation)
+    def test_wire_schema_has_no_host_lifecycle_messages(self):
+        descriptor = ir.Program.desc().file.proto
+        self.assertEqual(descriptor.service, [])
+        names = {message.name for message in descriptor.message_type}
+        self.assertTrue({"Program", "BuiltinCatalog", "EGraphSnapshot", "RunProgramResponse"} <= names)
+        self.assertFalse({name for name in names if name.endswith("Request")})
+        self.assertFalse({"CreateEGraphResponse", "CloneEGraphResponse", "DestroyEGraphResponse"} & names)
+        options = next(message for message in descriptor.message_type if message.name == "EGraphOptions")
+        self.assertEqual({field.name for field in options.field}, {"execution_mode", "seminaive"})
+        self.assertIn("cost_sort", options.reserved_name)
+        self.assertTrue(any(tags.start <= 1 < tags.end for tags in options.reserved_range))
 
+    def test_snapshot_preserves_seminaive_presence(self):
+        for seminaive in (None, False, True):
+            with self.subTest(seminaive=seminaive):
+                options = ir.EGraphOptions(seminaive=seminaive)
+                snapshot = ir.EGraphSnapshot(options=options, program=ir.Program())
+                validate(snapshot)
+                restored = ir.EGraphSnapshot.from_binary(snapshot.to_binary())
+                self.assertEqual(restored, snapshot)
+                self.assertEqual(restored.options.has_field("seminaive"), seminaive is not None)
+                self.assertIs(restored.options.seminaive, False if seminaive is None else seminaive)
 
     def test_sort_kinds_may_share_a_name_but_callables_may_not(self):
         callable_ = ir.Constructor(

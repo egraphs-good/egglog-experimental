@@ -234,26 +234,19 @@ class RulesetSchemaTests(unittest.TestCase):
 
 
 class ProofSchemaTests(unittest.TestCase):
-    def test_execution_modes_roundtrip_in_creation_and_snapshot(self):
+    def test_execution_modes_roundtrip_in_snapshot(self):
         for mode in ir.ExecutionMode:
             with self.subTest(mode=mode):
-                options = ir.EGraphOptions(cost_sort=0, execution_mode=mode)
-                sorts = [ir.Sort(kind=Oneof("primitive", ir.PrimitiveSortRef(name="i64")))]
-                request = ir.CreateEGraphRequest(options=options, sorts=sorts)
                 snapshot = ir.EGraphSnapshot(
-                    options=options, program=ir.Program(sorts=sorts)
+                    options=ir.EGraphOptions(execution_mode=mode), program=ir.Program(),
                 )
-                for message in (request, snapshot):
-                    validate(message)
-                    self.assertEqual(type(message).from_binary(message.to_binary()), message)
-        self.assertEqual(
-            ir.EGraphOptions(cost_sort=0).execution_mode,
-            ir.ExecutionMode.NORMAL,
-        )
+                validate(snapshot)
+                self.assertEqual(type(snapshot).from_binary(snapshot.to_binary()), snapshot)
+        self.assertEqual(ir.EGraphOptions().execution_mode, ir.ExecutionMode.NORMAL)
 
     def test_unknown_execution_mode_is_rejected(self):
         with self.assertRaises(ValidationError):
-            validate(ir.EGraphOptions(cost_sort=0, execution_mode=99))
+            validate(ir.EGraphOptions(execution_mode=99))
 
     def test_proof_commands_roundtrip(self):
         program = ir.Program(

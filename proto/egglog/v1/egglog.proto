@@ -55,7 +55,7 @@ import "buf/validate/validate.proto";
 // and exponent. Documented defaults may use the empty string. Reflective
 // table strings and diagnostic labels do not use the identifier predicate.
 // Sort.var is legal only in BuiltinCatalog signatures. Node sorts, lambda
-// parameter sorts, cost sorts and concrete declaration signatures must be
+// parameter sorts and concrete declaration signatures must be
 // recursively closed. CEL rejects direct variable roots; closure is normative.
 message Program {
   option (buf.validate.message).cel = {
@@ -315,7 +315,7 @@ message Program {
 // shared patterns never share substitutions between signatures or calls.
 // In an input Program, eq establishes a nominal equality sort, idempotently by
 // name. Other arena owners describe types without installing them. Primitive
-// references resolve a configured-backend PrimitiveSort from GetBuiltins; missing
+// references resolve a configured-backend PrimitiveSort from the builtin catalog; missing
 // names and family-arity mismatches are errors. Equality-sort, primitive-sort,
 // callable and global-binding namespaces are distinct. A sort name cannot
 // also name a callable, including names already present on the handle.
@@ -444,7 +444,7 @@ message Node {
     Call call = 4;
     Apply apply = 10;
 
-    // Read a Constructor row's explicitly assigned per-row cost, yielding C.
+    // Read a Constructor row's explicitly assigned per-row cost, yielding i64.
     // The target addresses the row without evaluating/inserting the constructor.
     // Functions, Relations and primitives are invalid targets. No declared-cost
     // or model fallback occurs; assigned zero differs from absent annotation.
@@ -773,8 +773,8 @@ message Set {
 // Write one constructor row's extraction cost. Usable in rule actions.
 //
 // Names a row and a value, not a table: where the engine stores the cost is not
-// part of this contract. The cost expression has the handle's immutable cost
-// sort C, selected at creation. Whether a model consults declared costs, per-row
+// part of this contract. The cost expression has sort i64. Whether a model
+// consults declared costs, per-row
 // costs, both or neither is the model's choice.
 // Evaluate target arguments left-to-right, once each, then evaluate the target
 // constructor lookup/insertion. Next evaluate cost and write it for that row.
@@ -790,7 +790,7 @@ message SetCost {
 
   optional uint32 target = 3 [(buf.validate.field).required = true]; // index of the addressed Node.call
 
-  // An expression yielding a value of C, not necessarily a literal integer:
+  // An expression yielding i64, for example:
   // `(set-cost (Num x) (+ (* x 100) 5))`.
   optional uint32 cost = 2 [(buf.validate.field).required = true]; // index into the enclosing `nodes`
 }
@@ -804,7 +804,7 @@ message SetCost {
 // definitions are no-ops; conflicting definitions are errors. User tables and
 // computed primitives have complete, concrete definitions. Equality sorts are
 // established by Program.sorts, not callable declarations. Builtin primitives
-// and primitive sorts are resolved by canonical name against GetBuiltins;
+// and primitive sorts are resolved by canonical name against the builtin catalog;
 // their descriptors are not input declarations.
 // Compare referenced expression subgraphs structurally, not request-local
 // indices or sharing. Compare exact payloads and references in the binder of
@@ -847,11 +847,8 @@ message Constructor {
   }];
   repeated uint32 inputs = 2; // ordered indices into the enclosing `sorts`
   optional uint32 output = 3 [(buf.validate.field).required = true]; // index into the enclosing `sorts`
-  // Optional static cost: a finite, closed, inert value of the handle's cost
-  // sort C. Decode it structurally; never evaluate a primitive/table lookup or
-  // depend on declaration installation order. PrimitiveValue payloads encode
-  // base/container data directly. Absent leaves the model's fallback policy
-  // in control.
+  // Optional static i64 cost. Decode the literal without evaluating it.
+  // Absent leaves the model's fallback policy in control.
   optional uint32 cost = 4; // index into the enclosing `nodes`
 
   bool unextractable = 5;
@@ -1358,8 +1355,8 @@ message BackOff {
 // Preserve assigned costs, including absence versus zero, from selected source
 // constructor rows onto corresponding reconstructed rows. This includes named
 // table rows and nested extracted producers. Never substitute extraction totals
-// or declared/model defaults. Preserve/remap cost values and needed data for
-// the full sort C, including class references, across the internal clear.
+// or declared/model defaults. Preserve the stored i64 values across the
+// internal clear.
 // Discarded rows lose annotations; static declaration costs remain unchanged.
 // Reconstruction/canonicalization collisions retain existing merge-new rules.
 // Repeated calls have no universal stability guarantee or additional
@@ -1381,8 +1378,8 @@ message KeepBest {
     (buf.validate.field).enum.defined_only = true
   ];
 
-  // Host-registered model name, subject to Extract's C/D/algorithm contract.
-  // Empty requests the host default, which need not support every C.
+  // Host-registered model name, subject to Extract's result and algorithm
+  // contract. Empty requests the host default.
   string cost_model = 3 [(buf.validate.field).cel = {
     id: "egglog.identifier"
     message: "must be an Egglog identifier"
@@ -1411,14 +1408,11 @@ message Extract {
   ];
 
   // Host-registered name, not serialized callback code. Empty selects the
-  // host default. A registration must accept the handle's stored-cost sort C
-  // and selected algorithm, or Extract/KeepBest fails. It declares a supported,
-  // recursively closed result sort D, which may differ from C. Selecting another
-  // model may change D without changing stored annotations. The host defines
-  // result codecs and arithmetic, order, NaN and overflow policies. No implicit
-  // numeric casts or automatic domain adapters occur; a default model is not
-  // promised for every C. The host default also specifies its accepted C,
-  // result D and supported algorithms.
+  // host default. A registration must accept the selected algorithm, or
+  // Extract/KeepBest fails. The model's result sort D may differ from i64.
+  // Selecting another model may change D without changing stored annotations.
+  // The host defines result codecs and arithmetic, order, NaN and overflow
+  // policies. No implicit numeric casts or domain adapters occur.
   string cost_model = 4 [(buf.validate.field).cel = {
     id: "egglog.identifier"
     message: "must be an Egglog identifier"
@@ -1449,14 +1443,14 @@ enum Extractor {
 // and preserve current named rulesets and their ordered rule values,
 // including empty sets. A shared value appears in each relevant set.
 // Omit rules retained only in private registration caches. Backend builtin
-// descriptors remain in GetBuiltins.
+// descriptors remain in BuiltinCatalog.
 // Include saved code and its dependencies without executing it.
 // Host implementations/codecs remain external. Reconstruction sorts are
 // concrete; builtin declarations and signature-pattern arenas are not copied.
 //
 // Return EGraphSnapshot with the handle's logical options and this Program.
 // Do not export resource settings such as threads. See EGraphSnapshot for
-// fresh-handle restoration with compatible C and host capabilities. Definition
+// fresh-handle restoration with compatible logical options and host capabilities. Definition
 // installation follows Program's normal rules; export the retained declaration
 // metadata, including param_names. Do not resume scheduler/seminaive history.
 //
@@ -1610,36 +1604,14 @@ message Explain {
 }
 
 // ---------------------------------------------------------------------------
-// SERVICE — the operations, their request/response types, and failure.
+// SNAPSHOTS AND EXECUTION OUTPUTS — portable data.
 // ---------------------------------------------------------------------------
 
-// E-graph lifecycle and program execution. Logical operations compose inside
-// Program. An in-process typed/bytes adapter suffices; no network transport is
-// required. Unsupported operations must fail explicitly.
-service EgglogService {
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  rpc GetBuiltins(GetBuiltinsRequest) returns (BuiltinCatalog);
-  rpc CreateEGraph(CreateEGraphRequest) returns (CreateEGraphResponse);
-  rpc CloneEGraph(CloneEGraphRequest) returns (CloneEGraphResponse);
-  rpc DestroyEGraph(DestroyEGraphRequest) returns (DestroyEGraphResponse);
-  rpc RunProgram(RunProgramRequest) returns (stream RunProgramResponse);
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  rpc GetHistory(GetHistoryRequest) returns (Program);
-}
-
-// Inspect the configured backend; no EGraph handle or graph state is involved.
-message GetBuiltinsRequest {}
-
-// Immutable logical settings, shared by creation and snapshots. cost_sort
-// indexes CreateEGraphRequest.sorts or EGraphSnapshot.program.sorts respectively.
-// C may be a supported, acyclic, recursively closed backend-provided sort or
-// composition, including a function type. Frontends may offer an i64
-// default, but the wire always specifies C. No value codec or extraction model
-// is required merely to select C. Declared/assigned annotations and GetCost
-// results must agree with C structurally, never by comparing arena-local indices.
-// Extraction objectives use the selected model's result sort D (see Extract).
+// Immutable logical settings preserved by Freeze. Host creation and runtime
+// options, such as thread count and history recording, are supplied by the API.
 message EGraphOptions {
-  optional uint32 cost_sort = 1 [(buf.validate.field).required = true];
+  reserved 1;
+  reserved "cost_sort";
 
   // Select before installing user declarations. Host providers must be installed
   // before term encoding captures their typechecking/validation environment.
@@ -1662,125 +1634,13 @@ enum ExecutionMode {
   EXECUTION_MODE_PROOF_TESTING = 3;
 }
 
-// Create an empty e-graph without executing a Program. Resolve backend-provided
-// sorts and supported compositions, then validate options and this acyclic,
-// recursively closed sort arena before allocating a handle. User equality sorts
-// are not available at creation.
-// Unsupported options/resources are lifecycle errors, not RunProgram.error.
-message CreateEGraphRequest {
-  option (buf.validate.message).cel = {
-    id: "create_egraph_request.closed_sorts"
-    message: "creation sorts cannot contain signature variables"
-    expression: "this.sorts.all(s, !has(s.var) && !has(s.eq))"
-  };
-  option (buf.validate.message).cel = {
-    id: "create_egraph_request.cost_sort_in_range"
-    message: "options.cost_sort must index sorts"
-    expression: "has(this.options.cost_sort) && this.options.cost_sort < uint(size(this.sorts))"
-  };
-  option (buf.validate.message).cel = {
-    id: "create_egraph_request.sort_refs_in_range"
-    message: "sort children must index sorts"
-    expression:
-      "this.sorts.all(s, "
-      "(has(s.primitive) ? s.primitive.args : "
-      "has(s.func) ? s.func.params + [s.func.result] : [])"
-      ".all(i, i < uint(size(this.sorts))))"
-  };
-  repeated Sort sorts = 1;
-  EGraphOptions options = 2 [(buf.validate.field).required = true];
-
-  // Resource request, never exported as logical state. Absent leaves policy to
-  // the receiver; zero requests automatic parallelism; positive requests that
-  // thread count. Reject unsupported requests rather than silently ignoring.
-  optional uint32 threads = 5;
-
-  // Runtime query-planning policy, false by default. True skips tree
-  // decomposition for future compiled rules; it does not recompile installed
-  // rules or change typing/admission. Not part of logical snapshots or source
-  // replay. Local rule no_decomp=true still applies when this global is false.
-  bool no_decomp = 6;
-
-  // Retain accepted input Programs for this handle. Off by default;
-  // not a logical option and never restored by Freeze. Clone inherits this
-  // choice. GetHistory specifies retention, observation and lifecycle behavior.
-  bool record_history = 7;
-}
-
-message CreateEGraphResponse {
-  uint64 egraph_id = 1;
-  // Actual effective count, including resolution of automatic/default requests.
-  uint64 threads = 2 [(buf.validate.field).uint64.gte = 1];
-}
-
-// Portable logical state with all arenas owned by program, including
-// the concrete cost sort C selected by options. Builtin patterns remain in
-// GetBuiltins. For fresh-handle restoration, remap C's closed backend sort graph
-// into CreateEGraphRequest, choose receiver resources, then execute program on
-// the compatible handle. Creation executes no commands. Global seminaive
-// admission is preserved; scheduler/delta state, query plans and runtime
-// resource/planner settings are not resumed. Execution against an existing
-// handle follows ordinary Program semantics; restoration equivalence requires
-// compatible options. This is logical state, not execution history.
+// Portable logical state with all arenas owned by program. To restore on a
+// fresh graph, choose compatible logical options and host capabilities, then
+// execute the reconstruction Program. The receiver chooses runtime resources.
+// Scheduler and delta state, query plans and execution history are omitted.
 message EGraphSnapshot {
-  option (buf.validate.message).cel = {
-    id: "egraph_snapshot.cost_sort_in_range"
-    message: "options.cost_sort must index a concrete non-equality sort in program"
-    expression:
-      "has(this.options.cost_sort) && this.options.cost_sort < uint(size(this.program.sorts)) && "
-      "!has(this.program.sorts[int(this.options.cost_sort)].var) && "
-      "!has(this.program.sorts[int(this.options.cost_sort)].eq)"
-  };
-
   EGraphOptions options = 1 [(buf.validate.field).required = true];
   Program program = 2 [(buf.validate.field).required = true];
-}
-
-// Clone the addressed e-graph, retaining C, logical options, resources and
-// proof state. No complexity guarantee.
-message CloneEGraphRequest {
-  uint64 egraph_id = 1;
-}
-
-message CloneEGraphResponse {
-  uint64 egraph_id = 1;
-}
-
-// Destroy the addressed e-graph.
-message DestroyEGraphRequest {
-  uint64 egraph_id = 1;
-}
-
-message DestroyEGraphResponse {}
-
-// Retrieve one accumulated input Program for this live graph. Recording is
-// selected at creation and off by default; disabled or unknown handles error.
-// Retain decoded authored inputs only after successful preparation,
-// before installation/commands. Rejected preparation contributes no input;
-// later execution failure retains the accepted input, including its suffix.
-// This records inputs only: no outcomes, resource/lifecycle events or raw bytes.
-// Remap arenas while preserving command order and graph sharing. Preserve the
-// separate lifetime of each submitted command list's locals by capture-avoiding
-// renaming when combining lists. Declarations are cumulative; earlier Freeze
-// observations may see extra definition metadata. This is not exact replay
-// after failure. An accepted Let whose initializer failed and its later retry
-// can both appear, even though they cannot execute as one ordinary Program. Named Runs retain their references and AddRules their ordered
-// position; no inline copy of named membership is needed.
-// GetHistory contributes no input. Clone retains the shared past independently;
-// Destroy releases only its graph's history. Host implementations remain external.
-message GetHistoryRequest {
-  uint64 egraph_id = 1;
-}
-
-// Execute a program against an existing e-graph.
-message RunProgramRequest {
-  uint64 egraph_id = 1;
-  Program program = 2;
-
-  // Collect backend-specific detail for each completed control. Off disables
-  // optional timing, per-rule metrics and retained iteration detail, without
-  // changing scheduler-required counts or readiness decisions.
-  bool diagnostics = 3;
 }
 
 // Each output chunk owns complete local node/sort arenas in RunProgramOutput,
@@ -1928,8 +1788,8 @@ message CommandLocation {
 // there is no rollback — and no later command runs; a caller needing
 // transactionality clones the e-graph first.
 //
-// Engine failures only. A decode fault, an unknown method and an unknown
-// `egraph_id` are transport faults and never appear here.
+// Execution and preparation failures only. Decoding and API failures are
+// reported separately by the caller.
 //
 // The executing command and the authored failure site are independent: a Run
 // may invoke code installed by an earlier Program. Source mapping belongs to
@@ -2209,7 +2069,7 @@ message ExtractedTerm {
 
   // Finite, closed inert PrimitiveValue data, never an evaluated expression.
   // Its sort_id selects the model's result sort D in RunProgramOutput.sorts,
-  // which may differ from stored C, and the corresponding representation/codec.
+  // which may differ from i64, and the corresponding representation/codec.
   // No implicit numeric cast or promotion occurs. The host cost_model defines
   // cost comparison, combination and identity; this field only encodes its value.
   // Absent means no portable cost encoding, including when D has no codec;

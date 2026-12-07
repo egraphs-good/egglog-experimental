@@ -83,7 +83,7 @@ class ReportSchemaTests(unittest.TestCase):
         validate(error)
         self.assertEqual(ir.Error.from_binary(error.to_binary()), error)
         self.assertEqual(error.context.commands[0].kind.value.rules[0].kind.value.actions[0].kind.value, 0)
-        validate(ir.EGraphSnapshot(options=ir.EGraphOptions(cost_sort=0), program=program))
+        validate(ir.EGraphSnapshot(options=ir.EGraphOptions(), program=program))
         validate(ir.RunProgramOutput(nodes=program.nodes, sorts=program.sorts))
 
     def test_small_run_result_has_only_control_flags(self):
@@ -122,11 +122,7 @@ class ReportSchemaTests(unittest.TestCase):
         validate(response)
         self.assertEqual(type(response).from_binary(response.to_binary()), response)
 
-    def test_diagnostics_default_off_and_explain_selects_groups(self):
-        request = ir.RunProgramRequest(egraph_id=7, program=ir.Program())
-        self.assertFalse(request.diagnostics)
-        request.diagnostics = True
-        self.assertEqual(type(request).from_binary(request.to_binary()), request)
+    def test_explain_selects_groups(self):
         command = ir.Command(kind=Oneof("explain", ir.Explain(groups=["", "unknown", "a"])))
         validate(command)
         self.assertEqual(type(command).from_binary(command.to_binary()), command)
