@@ -1,0 +1,209 @@
+nodes {
+  sort_id: 0
+  binding: "sum"
+}
+nodes {
+  sort_id: 1
+  primitive_value {
+    i64: 2
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 1
+  }
+}
+nodes {
+  sort_id: 1
+  primitive_value {
+    i64: 3
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 3
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Add"
+    args: 2
+    args: 4
+  }
+}
+nodes {
+  sort_id: 0
+  var: "e"
+}
+nodes {
+  sort_id: 1
+  var: "a"
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 7
+  }
+}
+nodes {
+  sort_id: 1
+  var: "b"
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 9
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Add"
+    args: 8
+    args: 10
+  }
+}
+nodes {
+  sort_id: 1
+  call {
+    func: "egglog.core.i64.add"
+    args: 7
+    args: 9
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 12
+  }
+}
+nodes {
+  sort_id: 1
+  call {
+    func: "value"
+    args: 6
+  }
+}
+nodes {
+  sort_id: 1
+  primitive_value {
+    i64: 5
+  }
+}
+nodes {
+  sort_id: 0
+  call {
+    func: "Num"
+    args: 15
+  }
+}
+nodes {
+  sort_id: 1
+  call {
+    func: "value"
+    args: 0
+  }
+}
+sorts {
+  eq: "Math"
+}
+sorts {
+  primitive {
+    name: "i64"
+  }
+}
+constructors {
+  name: "Add"
+  inputs: 0
+  inputs: 0
+  output: 0
+}
+constructors {
+  name: "Num"
+  inputs: 1
+  output: 0
+}
+commands {
+  let {
+    binding: 0
+    value: 5
+  }
+}
+commands {
+  add_rules {
+    rules {
+      rule {
+        actions {
+          union {
+            lhs: 6
+            rhs: 13
+          }
+        }
+        actions {
+          set {
+            value: 12
+            target: 14
+          }
+        }
+        actions {
+          subsume: 11
+        }
+        query {
+          eq {
+            lhs: 6
+            rhs: 11
+          }
+        }
+      }
+      name: "fold"
+      eval_mode: RULE_EVAL_MODE_SEMINAIVE
+    }
+  }
+}
+commands {
+  run {
+    rulesets {
+      name: ""
+    }
+  }
+}
+commands {
+  check {
+    facts {
+      eq {
+        lhs: 0
+        rhs: 16
+      }
+    }
+    facts {
+      eq {
+        lhs: 17
+        rhs: 15
+      }
+    }
+  }
+}
+commands {
+  extract {
+    roots: 0
+    variants: 1
+    extractor: EXTRACTOR_TREE
+  }
+}
+commands {
+  freeze {
+  }
+}
+functions {
+  name: "value"
+  inputs: 0
+  output: 1
+}
