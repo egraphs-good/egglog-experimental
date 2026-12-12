@@ -137,7 +137,7 @@ impl<'g> Regions<'g> {
         roots: &[EClassId],
         opts: StatewalkOptions,
     ) -> Self {
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         let region_roots = region_roots(g, roots);
         let class_cost = estimate_class_costs(g, boundary);
         let costs = statewalk_costs(g, boundary, &class_cost);
@@ -288,7 +288,7 @@ impl<'g> Regions<'g> {
 
     /// Extract the region rooted at `root` (over `g`), honouring its forbidden e-nodes.
     fn extract_cached(&mut self, root: EClassId, rid: usize) -> Result<Extraction, Error> {
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         let (region, region_root, to_g) = self.build_region(root, rid)?;
         let t_build = t0.elapsed();
         let costs = project_statewalk_costs(&to_g, &self.costs);
@@ -296,7 +296,7 @@ impl<'g> Regions<'g> {
             .class_ids()
             .map(|c| self.class_cost[to_g.class(c)])
             .collect();
-        let t1 = std::time::Instant::now();
+        let t1 = web_time::Instant::now();
         let extraction = extract_region(
             &region,
             self.boundary,

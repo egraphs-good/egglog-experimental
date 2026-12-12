@@ -468,6 +468,7 @@ dependencies = [
  "rand_mt",
  "rustc-hash",
  "stacker",
+ "web-time",
 ]
 
 [[package]]

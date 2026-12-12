@@ -761,7 +761,7 @@ pub fn extract_region(
     class_costs: &[Cost],
     opts: StatewalkOptions,
 ) -> Result<Extraction, Error> {
-    let t0 = std::time::Instant::now();
+    let t0 = web_time::Instant::now();
     let statewalk = statewalk_dp(g, root, costs, opts)?;
     if log::log_enabled!(log::Level::Debug) {
         log::debug!(
@@ -770,14 +770,14 @@ pub fn extract_region(
             statewalk.len()
         );
     }
-    let t1 = std::time::Instant::now();
+    let t1 = web_time::Instant::now();
     let (lin, lin_to_g) = linearize(g, &statewalk);
     let t_lin = t1.elapsed();
     // The root keeps its id in the linearized e-graph.
-    let t2 = std::time::Instant::now();
+    let t2 = web_time::Instant::now();
     let (pruned, lin_to_pruned) = lin.prune_unextractable(Some(root));
     let t_prune = t2.elapsed();
-    let t3 = std::time::Instant::now();
+    let t3 = web_time::Instant::now();
     let pruned_to_g = lin_to_pruned.inverse(&pruned).then(&lin_to_g);
     let pruned_class_costs: Vec<Cost> = pruned
         .class_ids()
@@ -790,7 +790,7 @@ pub fn extract_region(
         lin_to_pruned.class(root),
     )?;
     let t_greedy = t3.elapsed();
-    let t4 = std::time::Instant::now();
+    let t4 = web_time::Instant::now();
     let extraction = pruned_to_g.apply(&extraction);
     if log::log_enabled!(log::Level::Debug) {
         log::debug!(

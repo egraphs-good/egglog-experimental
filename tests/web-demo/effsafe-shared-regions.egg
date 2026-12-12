@@ -1,4 +1,4 @@
-;; Two functions share a loop body. effsafe-extract-all extracts every Fn,
+;; Two functions share a loop body. `print-function` extracts every Fn,
 ;; and the shared subregion is extracted once and placed under both.
 
 (datatype Expr

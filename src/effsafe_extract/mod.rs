@@ -164,10 +164,10 @@ fn extract_effsafe_with_limit(
     boundary: &dyn RegionBoundary,
     max_roots: Option<usize>,
 ) -> Result<EffsafeExtractOutput, Error> {
-    let t0 = std::time::Instant::now();
+    let t0 = web_time::Instant::now();
     let (g, root_classes) = build::build(egraph, config, cost_model, boundary, roots, max_roots)?;
     let t_build = t0.elapsed();
-    let t1 = std::time::Instant::now();
+    let t1 = web_time::Instant::now();
     let extractions = region::extract_all(&g, boundary, &root_classes, config.statewalk)?;
     let t_regions = t1.elapsed();
     if log::log_enabled!(log::Level::Debug) {
