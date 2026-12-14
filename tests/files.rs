@@ -46,7 +46,13 @@ impl Run {
     }
 
     fn test_program(&self, filename: Option<String>, program: &str, message: &str) {
-        let mut egraph = new_experimental_egraph();
+        let mut egraph = if self.requires_proofs() {
+            // The experimental extensions don't support proofs yet, so run on
+            // a plain egglog e-graph, like the web demo does in proof mode.
+            EGraph::default().with_proofs_enabled()
+        } else {
+            new_experimental_egraph()
+        };
         let parsed = match egraph.parse_program(filename, program) {
             Ok(parsed) => parsed,
             Err(err) => {
@@ -116,6 +122,12 @@ impl Run {
             }
         }
         Wrapper(self)
+    }
+
+    /// Tests in a `proofs` directory (`tests/web-demo/proofs/`) need proofs
+    /// enabled, as in egglog's own test suite.
+    fn requires_proofs(&self) -> bool {
+        self.path.parent().unwrap().ends_with("proofs")
     }
 
     fn should_fail(&self) -> bool {
