@@ -20,8 +20,9 @@
 (rewrite (Mul x (Num 2)) (Shl x (Num 1)))       ; x * 2        =>  x << 1
 (rewrite (Div (Mul x (Num 2)) (Num 2)) x)       ; (x * 2) / 2  =>  x
 
-;; 4. Run the rules until there is nothing new to learn.
-(run-schedule (saturate (run)))
+;; 4. Run the rules: each (run 1) applies every rule once.
+;;    One round is enough here; another would learn nothing new.
+(run 1)
 
 ;; 5. Is the program equal to a << 1?  (prints nothing when the answer is yes)
 (check (= $prog (Shl (Var "a") (Num 1))))

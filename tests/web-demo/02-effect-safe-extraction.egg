@@ -38,7 +38,9 @@
        (union (OldValue u1) (OldValue u3))      ; v1 = v3
        (union (NewState u2) (NewState u3))))    ; ω2 = ω3
 
-(run-schedule (saturate (run)))
+;; Each (run 1) applies every rule once. After two rounds there is nothing new.
+(run 1)
+(run 1)
 
 ;; Ordinary extraction takes the smallest term for each piece on its own.
 ;; The value comes from the write of x, the memory from the write of x+1:

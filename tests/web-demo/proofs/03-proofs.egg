@@ -17,7 +17,7 @@
 (rewrite (Mul x (Num 2)) (Shl x (Num 1))  :name "mul-by-2-to-shift")   ; x * 2        =>  x << 1
 (rewrite (Div (Mul x (Num 2)) (Num 2)) x  :name "div-cancels-mul")     ; (x * 2) / 2  =>  x
 
-(run-schedule (saturate (run)))
+(run 1)
 
 (check (= $prog (Shl (Var "a") (Num 1))))
 
