@@ -341,7 +341,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 [[package]]
 name = "egglog"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "chrono",
  "clap",
@@ -374,7 +374,7 @@ dependencies = [
 [[package]]
 name = "egglog-add-primitive"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "quote",
  "syn 2.0.119",
@@ -383,7 +383,7 @@ dependencies = [
 [[package]]
 name = "egglog-ast"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "ordered-float",
 ]
@@ -391,7 +391,7 @@ dependencies = [
 [[package]]
 name = "egglog-bridge"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "anyhow",
  "egglog-concurrency",
@@ -413,7 +413,7 @@ dependencies = [
 [[package]]
 name = "egglog-concurrency"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "arc-swap",
  "bumpalo",
@@ -425,7 +425,7 @@ dependencies = [
 [[package]]
 name = "egglog-core-relations"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "anyhow",
  "bumpalo",
@@ -474,12 +474,12 @@ dependencies = [
 [[package]]
 name = "egglog-numeric-id"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 
 [[package]]
 name = "egglog-reports"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "clap",
  "hashbrown 0.16.1",
@@ -493,7 +493,7 @@ dependencies = [
 [[package]]
 name = "egglog-union-find"
 version = "3.0.0"
-source = "git+https://github.com/egraphs-good/egglog.git?rev=788c2425a9abc20ee0325dbe4480a5230f805666#788c2425a9abc20ee0325dbe4480a5230f805666"
+source = "git+https://github.com/egraphs-good/egglog.git?rev=bc88d6675fbb7fcd04e6aef9ad0617ce751e808f#bc88d6675fbb7fcd04e6aef9ad0617ce751e808f"
 dependencies = [
  "crossbeam",
  "egglog-concurrency",
