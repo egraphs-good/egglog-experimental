@@ -1,0 +1,30 @@
+;; A first look at egglog.
+;;
+;; The program:   ((a * 2) / 2) * 2
+;; We will find:  a << 1
+
+;; 1. The language we are optimizing.
+;;    Each operator has a cost; a shift is cheaper than a multiply.
+(datatype Math
+  (Num i64)
+  (Var String)
+  (Mul Math Math :cost 4)
+  (Div Math Math :cost 8)
+  (Shl Math Math :cost 1))
+
+;; 2. Put the program into the e-graph.
+(let $prog (Mul (Div (Mul (Var "a") (Num 2)) (Num 2)) (Num 2)))
+
+;; 3. Rewrite rules. A rule does not replace anything:
+;;    it records that the two sides are equal.
+(rewrite (Mul x (Num 2)) (Shl x (Num 1)))       ; x * 2        =>  x << 1
+(rewrite (Div (Mul x (Num 2)) (Num 2)) x)       ; (x * 2) / 2  =>  x
+
+;; 4. Run the rules until there is nothing new to learn.
+(run-schedule (saturate (run)))
+
+;; 5. Is the program equal to a << 1?  (prints nothing when the answer is yes)
+(check (= $prog (Shl (Var "a") (Num 1))))
+
+;; 6. The cheapest program equal to the one we started with.
+(extract $prog)

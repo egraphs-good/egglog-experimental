@@ -1,0 +1,51 @@
+;; Effect-safe extraction.   (needs egglog-experimental)
+;;
+;;   fun foo(a, x, ω0):
+;;     (v1, ω1) = update(a, x,   ω0)
+;;     (v2, ω2) = update(a, x+1, ω1)
+;;     return (v1, ω2)
+;;
+;; update(a, x, ω) writes x to address a in memory ω.
+;; It returns the value that was at a before, and the new memory.
+
+(datatype Expr
+  (Var String)
+  (Num i64)
+  (Add Expr Expr)
+  (Memory)                  ; ω0, the memory foo is handed
+  (Update Expr Expr Expr)   ; (Update address value memory) = the pair (old value, new memory)
+  (OldValue Expr)           ; first half of an Update
+  (NewState Expr)           ; second half of an Update
+  (Return Expr Expr))       ; (Return value memory)
+
+;; Tell egglog which terms carry the memory.
+(rule ((= e (Memory)))       ((set-effectful Expr e)))
+(rule ((= e (Update a x w))) ((set-effectful Expr e)))
+(rule ((= e (NewState u)))   ((set-effectful Expr e)))
+(rule ((= e (Return v w)))   ((set-effectful Expr e)))
+
+;; The program.
+(let $w0     (Memory))
+(let $first  (Update (Var "a") (Var "x") $w0))
+(let $second (Update (Var "a") (Add (Var "x") (Num 1)) (NewState $first)))
+(let $foo    (Return (OldValue $first) (NewState $second)))
+
+;; Redundant write: two writes to one address, back to back,
+;; are the same as the second write alone.
+(rule ((= u1 (Update a x w))                    ; (v1, ω1) = update(a, x, ω)
+       (= u2 (Update a y (NewState u1))))       ; (v2, ω2) = update(a, y, ω1)
+      ((let u3 (Update a y w))                  ; (v3, ω3) = update(a, y, ω)
+       (union (OldValue u1) (OldValue u3))      ; v1 = v3
+       (union (NewState u2) (NewState u3))))    ; ω2 = ω3
+
+(run-schedule (saturate (run)))
+
+;; Ordinary extraction takes the smallest term for each piece on its own.
+;; The value comes from the write of x, the memory from the write of x+1:
+;; two different writes, both starting from (Memory). Not a real program.
+(extract $foo)
+
+;; Effect-safe extraction uses each memory once.
+;; One write of x+1 is left, and Return uses both halves of it.
+;; (The output is printed as a tree, so that one Update shows up twice.)
+(extract $foo :extractor effsafe)

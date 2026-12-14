@@ -1,0 +1,31 @@
+;; Proofs: why is  ((a * 2) / 2) * 2  equal to  a << 1 ?
+;;
+;; Run with proofs turned on:   egglog-experimental --proofs 03-proofs.egg
+;;
+;; Same program and rules as 01-intro.egg. The rules now have names,
+;; so the proof can say which rule it used.
+
+(datatype Math
+  (Num i64)
+  (Var String)
+  (Mul Math Math :cost 4)
+  (Div Math Math :cost 8)
+  (Shl Math Math :cost 1))
+
+(let $prog (Mul (Div (Mul (Var "a") (Num 2)) (Num 2)) (Num 2)))
+
+(rewrite (Mul x (Num 2)) (Shl x (Num 1))  :name "mul-by-2-to-shift")   ; x * 2        =>  x << 1
+(rewrite (Div (Mul x (Num 2)) (Num 2)) x  :name "div-cancels-mul")     ; (x * 2) / 2  =>  x
+
+(run-schedule (saturate (run)))
+
+(check (= $prog (Shl (Var "a") (Num 1))))
+
+;; Ask for a proof of the same fact. egglog checks the proof, then prints it.
+;;
+;; How to read it:
+;;   Fiat   a term we wrote down ourselves
+;;   Rule   one rewrite rule, with the values its variables matched
+;;   Congr  rewrite a child of a term (the trailing number says which child)
+;;   Trans  chain two equalities:  t = u  and  u = v  give  t = v
+(prove (= $prog (Shl (Var "a") (Num 1))))
