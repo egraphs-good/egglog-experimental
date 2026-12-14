@@ -17,9 +17,9 @@ default = ["bin"]
 bin = ["egglog/bin"]
 
 [dependencies]
-egglog = { version = "3.0.0", git = "https://github.com/egraphs-good/egglog.git", rev = "16fd84306645acefd6e66f30a48bee5917ee079e", default-features = false }
-egglog-ast = { version = "3.0.0", git = "https://github.com/egraphs-good/egglog.git", rev = "16fd84306645acefd6e66f30a48bee5917ee079e", default-features = false }
-egglog-reports = { version = "3.0.0", git = "https://github.com/egraphs-good/egglog.git", rev = "16fd84306645acefd6e66f30a48bee5917ee079e", default-features = false }
+egglog = { version = "3.0.0", git = "https://github.com/egraphs-good/egglog.git", rev = "788c2425a9abc20ee0325dbe4480a5230f805666", default-features = false }
+egglog-ast = { version = "3.0.0", git = "https://github.com/egraphs-good/egglog.git", rev = "788c2425a9abc20ee0325dbe4480a5230f805666", default-features = false }
+egglog-reports = { version = "3.0.0", git = "https://github.com/egraphs-good/egglog.git", rev = "788c2425a9abc20ee0325dbe4480a5230f805666", default-features = false }
 
 num = "0.4.3"
 lazy_static = "1.4"
