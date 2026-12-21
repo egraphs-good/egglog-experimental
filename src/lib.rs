@@ -80,6 +80,13 @@
 //!   that thread a state through their terms. `(set-effectful Sort e)` marks the
 //!   effectful e-classes and `:regions` annotations on constructors mark
 //!   subregions (see `docs/effsafe-extract.md`).
+//! - `:extractor ranked-tree` selects recursive, distinct syntax trees for
+//!   `extract` and `multi-extract`. Each child occurrence is scored separately.
+//!   For example, `(extract e 6 :extractor ranked-tree)` returns up to six
+//!   distinct trees. `(multi-extract 6 :dag a b :extractor ranked-tree)`
+//!   renders both roots' results with shared let bindings. Omitting the count
+//!   on `extract`, or specifying zero, requests the first ranked tree.
+//!   See [`extract_ranked_variants`] for supported inputs and tie order.
 //! - `:extractor greedy-dag` enables heuristic DAG-cost extraction for
 //!   `extract`, `multi-extract`, and `keep-best`. Within each independently
 //!   costed root or variant, it charges shared subterms once. It does not
@@ -105,6 +112,8 @@ mod f64;
 mod fresh_macro;
 
 mod greedy_dag_extract;
+mod ranked_extract;
+pub use ranked_extract::extract_ranked_variants;
 mod secondary_map;
 pub use greedy_dag_extract::{extract_best_greedy_dag, extract_variants_greedy_dag};
 mod set_cost;

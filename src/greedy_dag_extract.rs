@@ -26,6 +26,8 @@ pub enum Extractor {
     Tree,
     /// `:extractor greedy-dag`.
     GreedyDag,
+    /// Recursive syntax-tree variants under per-occurrence costs.
+    RankedTree,
     /// `:extractor effsafe`: effect-safe extraction (see `effsafe_extract`).
     Effsafe,
 }
@@ -55,12 +57,13 @@ pub(crate) fn split_trailing_extractor(args: &[Expr]) -> Result<(&[Expr], Extrac
 
     let extractor = match name.as_str() {
         "greedy-dag" => Extractor::GreedyDag,
+        "ranked-tree" => Extractor::RankedTree,
         "effsafe" => Extractor::Effsafe,
         _ => {
             return Err(Error::ParseError(ParseError(
                 extractor.span(),
                 format!(
-                    "unknown extractor: {name}; use greedy-dag or effsafe, or omit :extractor for the default tree extractor"
+                    "unknown extractor: {name}; use greedy-dag, ranked-tree or effsafe, or omit :extractor for the default tree extractor"
                 ),
             )));
         }
@@ -68,10 +71,16 @@ pub(crate) fn split_trailing_extractor(args: &[Expr]) -> Result<(&[Expr], Extrac
     Ok((&args[..args.len() - 2], extractor))
 }
 
-/// Reject `:extractor effsafe` on commands that only know tree and greedy-DAG
+/// Reject unsupported selectors on commands that only know tree and greedy-DAG
 /// extraction, and return whether greedy-DAG was chosen.
 pub(crate) fn greedy_dag_or_tree(extractor: Extractor, command: &str) -> Result<bool, Error> {
     match extractor {
+        Extractor::RankedTree => Err(Error::ParseError(ParseError(
+            egglog::span!(),
+            format!(
+                "{command} does not support :extractor ranked-tree; use extract or multi-extract"
+            ),
+        ))),
         Extractor::Tree => Ok(false),
         Extractor::GreedyDag => Ok(true),
         Extractor::Effsafe => Err(Error::ParseError(ParseError(

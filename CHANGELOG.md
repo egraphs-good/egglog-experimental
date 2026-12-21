@@ -6,6 +6,11 @@ This file records notable user-facing changes to egglog-experimental.
 
 ### Added
 
+- `:extractor ranked-tree` on `extract` and `multi-extract` enumerates
+  distinct syntax trees in increasing cost order for acyclic constructors.
+  Repeated children choose independently. With `:dag`, printing shares
+  subterms while ranking still charges each occurrence. See
+  [ranked tree extraction](docs/ranked-tree.md).
 - Effect-safe extraction for languages that thread a state through their
   terms (statewalk DP, Flatt et al., OOPSLA 2026,
   <https://doi.org/10.1145/3839530>), ported from eggcc: `(extract e :extractor effsafe)`
