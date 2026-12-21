@@ -2245,3 +2245,43 @@ fn test_greedy_dag_reconstruction_handles_deep_constructor_chains() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "unexpected status: {stderr}");
 }
+
+#[test]
+fn ranked_wide_row_uses_the_supplied_monoid() {
+    // All nonempty sets of changes tie under max, even if several slots change.
+    // Expanding all 2^32 combinations is unnecessary for this prefix.
+    let mut graph = egglog_experimental::new_experimental_egraph();
+    let sorts = vec!["E"; 32].join(" ");
+    let args = vec!["(Cheap)"; 32].join(" ");
+    graph
+        .parse_and_run_program(
+            None,
+            &format!(
+                "(datatype E (Cheap) (Expensive))
+         (datatype Row (Pair {sorts}))
+         (union (Cheap) (Expensive))
+         (let $row (Pair {args}))"
+            ),
+        )
+        .unwrap();
+    let expr = graph.parser.get_expr_from_string(None, "$row").unwrap();
+    let root = graph.eval_expr(&expr).unwrap();
+    let out =
+        egglog_experimental::extract_ranked_variants(&graph, vec![root], 4, MaxCostModel).unwrap();
+    let variants = &out.variants[0];
+    assert_eq!(variants.len(), 4);
+    for (bits, variant) in variants.iter().enumerate() {
+        assert_eq!(variant.cost, MaxCost(if bits == 0 { 3 } else { 5 }));
+        let mut expected = vec!["(Cheap)"; 32];
+        if bits & 1 != 0 {
+            expected[31] = "(Expensive)";
+        }
+        if bits & 2 != 0 {
+            expected[30] = "(Expensive)";
+        }
+        assert_eq!(
+            out.termdag.to_string(variant.term),
+            format!("(Pair {})", expected.join(" "))
+        );
+    }
+}

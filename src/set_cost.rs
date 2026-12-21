@@ -17,9 +17,8 @@
 use crate::{
     Error,
     effsafe_extract::Roots,
-    greedy_dag_extract::{
-        Extractor, extract_best_greedy_dag, extract_variants_greedy_dag, split_trailing_extractor,
-    },
+    greedy_dag_extract::{Extractor, extract_best_greedy_dag, split_trailing_extractor},
+    multi_extract::variant_extractor,
 };
 use egglog::{
     ArcSort, CommandOutput, EGraph, Enode, Read, TermId, UserDefinedCommand, Value,
@@ -264,7 +263,6 @@ impl UserDefinedCommand for CustomExtract {
     ) -> Result<Vec<CommandOutput>, egglog::Error> {
         let (args, include_subsumed) = crate::effsafe_extract::split_include_subsumed(args);
         let (args, extractor) = split_trailing_extractor(args)?;
-        let use_greedy_dag = extractor == Extractor::GreedyDag;
         if include_subsumed && extractor != Extractor::Effsafe {
             return Err(Error::ParseError(ParseError(
                 span!(),
@@ -337,54 +335,54 @@ impl UserDefinedCommand for CustomExtract {
             return Ok(vec![CommandOutput::ExtractBest(output.termdag, cost, term)]);
         }
 
-        // Omitted or zero variant count means best extraction.
-        if n == 0 {
-            let extracted = if use_greedy_dag {
+        // Ranked best is exactly the first answer of the same ranked stream.
+        let (termdag, best) = if n > 0 || extractor == Extractor::RankedTree {
+            let extract = variant_extractor(extractor)?;
+            let extracted = extract(egraph, roots, n.max(1), DynamicCostModel)?;
+            let mut variants = extracted
+                .variants
+                .into_iter()
+                .next()
+                .expect("one root was requested")
+                .into_iter();
+            if n > 0 {
+                let terms: Vec<TermId> = variants.map(|variant| variant.term).collect();
+                return Ok(vec![CommandOutput::ExtractVariants(
+                    extracted.termdag,
+                    terms,
+                )]);
+            }
+            (extracted.termdag, variants.next())
+        } else {
+            let extracted = if extractor == Extractor::GreedyDag {
                 extract_best_greedy_dag(egraph, roots, DynamicCostModel)?
             } else {
                 egraph
                     .extract_best_with_cost_model(roots, TreeCostModelFromDag(DynamicCostModel))?
             };
-            let root = extracted
-                .terms
-                .into_iter()
-                .next()
-                .expect("one root was requested")
-                .ok_or_else(|| {
-                    Error::ExtractError("Unable to find any valid extraction".to_string())
-                })?;
+            (
+                extracted.termdag,
+                extracted
+                    .terms
+                    .into_iter()
+                    .next()
+                    .expect("one root was requested"),
+            )
+        };
+        let root =
+            best.ok_or_else(|| Error::ExtractError("Unable to find any valid extraction".into()))?;
+        if extractor == Extractor::RankedTree {
+            // A small shared arena can represent an exponentially large tree.
+            log::info!("extracted ranked tree with cost {}", root.cost);
+        } else {
             log::info!(
                 "extracted with cost {}: {}",
                 root.cost,
-                extracted.termdag.to_string(root.term)
+                termdag.to_string(root.term)
             );
-            Ok(vec![CommandOutput::ExtractBest(
-                extracted.termdag,
-                root.cost,
-                root.term,
-            )])
-        } else {
-            let extracted = if use_greedy_dag {
-                extract_variants_greedy_dag(egraph, roots, n as usize, DynamicCostModel)?
-            } else {
-                egraph.extract_variants_with_cost_model(
-                    roots,
-                    n as usize,
-                    TreeCostModelFromDag(DynamicCostModel),
-                )?
-            };
-            let terms: Vec<TermId> = extracted
-                .variants
-                .into_iter()
-                .next()
-                .expect("one root was requested")
-                .into_iter()
-                .map(|variant| variant.term)
-                .collect();
-            Ok(vec![CommandOutput::ExtractVariants(
-                extracted.termdag,
-                terms,
-            )])
         }
+        Ok(vec![CommandOutput::ExtractBest(
+            termdag, root.cost, root.term,
+        )])
     }
 }

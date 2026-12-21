@@ -1,7 +1,7 @@
 //! Extract multiple terms or variants with one extractor pass.
 //!
-//! `(multi-extract n [:dag] term... [:extractor greedy-dag])` prints the `n`
-//! lowest-cost variants of every term. `n` must be a positive `i64`;
+//! `(multi-extract n [:dag] term... [:extractor name])` prints up to `n`
+//! variants of every term. `n` must be a positive `i64`;
 //! `(multi-extract 1 term)` is equivalent to best extraction.
 //!
 //! With `:dag`, the output is one
@@ -9,21 +9,55 @@
 //! shared across all variants of all terms are let-bound once, instead of every
 //! variant being expanded to a tree.
 //!
+//! Use `:extractor ranked-tree` for the cheapest distinct recursive syntax trees.
+//! The optional `:dag` rendering shares subterms across independently ranked results.
 //! Use `(multi-extract n term... :extractor greedy-dag)` to charge shared
 //! subterms once within each ranked variant. Greedy-DAG extraction is a
 //! heuristic rather than a globally optimal k-best extractor.
 
-use crate::greedy_dag_extract::{
-    extract_variants_greedy_dag, greedy_dag_or_tree, split_trailing_extractor,
+use crate::{
+    extract_ranked_variants,
+    greedy_dag_extract::{Extractor, extract_variants_greedy_dag, split_trailing_extractor},
 };
 use egglog::{
-    CommandOutput, EGraph, Error, TermDag, TermId, TypeError, UserDefinedCommand,
+    ArcSort, CommandOutput, EGraph, Error, TermDag, TermId, TypeError, UserDefinedCommand, Value,
     ast::{Expr, ParseError},
-    extract::{DagCostModel, MonoidCost, TreeCostModelFromDag},
+    extract::{DagCostModel, ExtractedTermVariants, MonoidCost, TreeCostModelFromDag},
     prelude::span,
 };
 use log::log_enabled;
 use std::marker::PhantomData;
+
+type ExtractVariants<C, M> =
+    fn(&EGraph, Vec<(ArcSort, Value)>, i64, M) -> Result<ExtractedTermVariants<C>, Error>;
+
+// Resolve before evaluating operands, which can mutate the e-graph.
+pub(crate) fn variant_extractor<C: MonoidCost, M: DagCostModel<C>>(
+    extractor: Extractor,
+) -> Result<ExtractVariants<C, M>, Error> {
+    match extractor {
+        Extractor::RankedTree => Ok(|graph, roots, n, model| {
+            // The positive language count can exceed usize on 32-bit hosts.
+            extract_ranked_variants(
+                graph,
+                roots,
+                usize::try_from(n).unwrap_or(usize::MAX),
+                model,
+            )
+        }),
+        Extractor::GreedyDag => Ok(|graph, roots, n, model| {
+            extract_variants_greedy_dag(graph, roots, n as usize, model)
+        }),
+        Extractor::Tree => Ok(|graph, roots, n, model| {
+            graph.extract_variants_with_cost_model(roots, n as usize, TreeCostModelFromDag(model))
+        }),
+        Extractor::Effsafe => Err(Error::ParseError(ParseError(
+            span!(),
+            "multi-extract does not support :extractor effsafe; use extract or print-function"
+                .into(),
+        ))),
+    }
+}
 
 /// Aggregate output produced by [`MultiExtract`].
 ///
@@ -79,14 +113,14 @@ impl std::fmt::Display for MultiExtractOutput {
 }
 
 /// User-defined command implementing
-/// `(multi-extract n [:dag] term... [:extractor greedy-dag])` with a
+/// `(multi-extract n [:dag] term... [:extractor name])` with a
 /// caller-provided marginal cost model.
 ///
 /// The positive `i64` value `n` is the number of variants returned for each
 /// term. All terms share one extractor computation and one aggregate
 /// [`MultiExtractOutput`]. Tree extraction adapts the model with
 /// [`TreeCostModelFromDag`]; `:extractor greedy-dag` uses its marginal costs
-/// directly.
+/// directly. `:extractor ranked-tree` uses them once per occurrence.
 pub struct MultiExtract<C: MonoidCost, CM: DagCostModel<C> + Clone> {
     cost_model: CM,
     // Extracted costs are temporary, so this marker should not impose their
@@ -109,7 +143,7 @@ impl<C: MonoidCost, CM: DagCostModel<C> + Clone + Send + Sync + 'static> UserDef
 {
     fn update(&self, egraph: &mut EGraph, args: &[Expr]) -> Result<Vec<CommandOutput>, Error> {
         let (args, extractor) = split_trailing_extractor(args)?;
-        let use_greedy_dag = greedy_dag_or_tree(extractor, "multi-extract")?;
+        let extract = variant_extractor(extractor)?;
 
         let Some((variants_expr, mut terms)) = args.split_first() else {
             return Err(Error::ParseError(ParseError(
@@ -156,15 +190,7 @@ impl<C: MonoidCost, CM: DagCostModel<C> + Clone + Send + Sync + 'static> UserDef
             .map(|arg| egraph.eval_expr(arg))
             .collect::<Result<_, _>>()?;
 
-        let extracted = if use_greedy_dag {
-            extract_variants_greedy_dag(egraph, roots, n as usize, self.cost_model.clone())
-        } else {
-            egraph.extract_variants_with_cost_model(
-                roots,
-                n as usize,
-                TreeCostModelFromDag(self.cost_model.clone()),
-            )
-        }?;
+        let extracted = extract(egraph, roots, n, self.cost_model.clone())?;
 
         let terms: Vec<Vec<_>> = extracted
             .variants
